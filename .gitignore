@@ -34,3 +34,4 @@ dist-electron/main.js
 .designchord-worktrees/
 docs/research
 *.tsbuildinfo
+e2e/harness/.audio/
