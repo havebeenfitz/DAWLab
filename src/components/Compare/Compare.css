@@ -1057,13 +1057,20 @@
 .compare-page .compare-eq {
   --eq-legend: 300px;
   position: relative; flex: none; display: grid; grid-template-columns: var(--eq-legend) 1fr; height: clamp(180px, 30vh, 290px);
-  margin: 0 16px 8px; padding: 12px 16px 26px 0; border-radius: 16px; background: #1c1c1c;
+  margin: 0 16px 8px; padding: 46px 16px 26px 0; border-radius: 16px; background: #1c1c1c;
 }
 .compare-page .compare-eq__hide {
-  all: unset; cursor: pointer; position: absolute; top: 6px; right: 8px; z-index: 1; width: 26px; height: 26px;
-  display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, 0.5);
+  all: unset; cursor: pointer; position: absolute; top: 10px; right: 12px; z-index: 1; height: 28px; padding: 0 12px 0 9px;
+  display: flex; align-items: center; gap: 5px; border-radius: 8px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.85); background: #2a2a30; border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
-.compare-page .compare-eq__hide:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.compare-page .compare-eq__hide:hover { color: #fff; background: #34343b; border-color: rgba(255, 255, 255, 0.25); }
+.compare-page .compare-eq__title {
+  position: absolute; top: 10px; left: 24px; height: 28px; display: flex; align-items: center;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.85);
+}
 .compare-page .compare-eq__legend { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 0 16px; min-width: 0; overflow-y: auto; }
 .compare-page .compare-eq__ref { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--text-secondary); }
 .compare-page .compare-eq__ref select {
@@ -1091,7 +1098,7 @@
 .compare-page .compare-eq__line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: 0.75; }
 .compare-page .compare-eq__line--active { stroke-width: 3; opacity: 1; }
 .compare-page .compare-eq__yaxis, .compare-page .compare-eq__xaxis { position: absolute; pointer-events: none; font-size: 11px; color: rgba(255, 255, 255, 0.4); font-variant-numeric: tabular-nums; }
-.compare-page .compare-eq__yaxis { top: 12px; bottom: 26px; left: calc(var(--eq-legend) - 4px); width: 40px; }
+.compare-page .compare-eq__yaxis { top: 46px; bottom: 26px; left: calc(var(--eq-legend) - 4px); width: 40px; }
 .compare-page .compare-eq__yaxis span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
 .compare-page .compare-eq__xaxis { left: var(--eq-legend); right: 16px; bottom: 6px; height: 14px; }
 .compare-page .compare-eq__xaxis span { position: absolute; transform: translateX(-50%); }

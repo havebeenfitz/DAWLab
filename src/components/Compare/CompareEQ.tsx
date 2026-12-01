@@ -112,8 +112,10 @@ export default function CompareEQ({ tracks, activeTrackId, analyses, referenceId
 
   return (
     <div className="compare-eq">
+      <div className="compare-eq__title">Compare EQ</div>
       <button type="button" className="compare-eq__hide" onClick={onHide} aria-label="Hide Compare EQ" title="Hide Compare EQ">
-        <ChevronDown size={16} aria-hidden />
+        <ChevronDown size={15} aria-hidden />
+        <span>Hide</span>
       </button>
       <div className="compare-eq__legend">
         <label className="compare-eq__ref">
