@@ -414,7 +414,7 @@
   height: 100%;
   background: #007AFF; 
   pointer-events: none;
-  box-shadow: 0 0 20px rgba(0, 122, 255, 1);
+  box-shadow: 0 0 8px rgba(0, 122, 255, 0.8);
   min-width: 1px; /* Ensure 1px is always visible if playing starts */
 }
 
