@@ -135,6 +135,12 @@ test("Compare EQ draws each version as its own coloured curve, with a legend", a
   await expect(eq.locator(".compare-eq__line")).toHaveCount(1);
   await quiet.click();
   await expect(eq.locator(".compare-eq__line")).toHaveCount(2);
+  // Hiding the panel gives its room back to the tracks.
+  const tracksBefore = (await page.locator(".compare-tracks").boundingBox())!.height;
+  await eq.getByRole("button", { name: "Hide Compare EQ" }).click();
+  await expect(eq).toHaveCount(0);
+  await expect.poll(async () => (await page.locator(".compare-tracks").boundingBox())!.height).toBeGreaterThan(tracksBefore + 150);
+  await page.getByRole("button", { name: "Compare EQ" }).click();
   // Stays open next time.
   await page.reload();
   await expect(page.locator(".compare-eq")).toBeVisible();

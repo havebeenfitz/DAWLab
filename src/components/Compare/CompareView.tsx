@@ -571,6 +571,7 @@ export default function CompareView({
                 analyses={analyses}
                 referenceId={eqReferenceId}
                 onReferenceChange={setEqReferenceId}
+                onHide={toggleEq}
               />
             )}
             <div className="compare-footer">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { SPECTRUM_FREQS, type LoudnessAnalysis } from "./utils/loudness";
 import type { TrackEntry } from "./MultiTrackView";
 import { trackColor } from "./trackColors";
@@ -11,6 +11,7 @@ interface Props {
   /** "average" or a track id: the curve drawn as the flat 0 dB line. */
   referenceId: string;
   onReferenceChange: (id: string) => void;
+  onHide: () => void;
 }
 
 const F_MIN = 20, F_MAX = 20000;
@@ -61,7 +62,7 @@ function path(values: ArrayLike<number>) {
  * versions, or one of them) drawn as the flat 0 dB line. Level-matched, so
  * only the tone counts.
  */
-export default function CompareEQ({ tracks, activeTrackId, analyses, referenceId, onReferenceChange }: Props) {
+export default function CompareEQ({ tracks, activeTrackId, analyses, referenceId, onReferenceChange, onHide }: Props) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
 
@@ -111,6 +112,9 @@ export default function CompareEQ({ tracks, activeTrackId, analyses, referenceId
 
   return (
     <div className="compare-eq">
+      <button type="button" className="compare-eq__hide" onClick={onHide} aria-label="Hide Compare EQ" title="Hide Compare EQ">
+        <ChevronDown size={16} aria-hidden />
+      </button>
       <div className="compare-eq__legend">
         <label className="compare-eq__ref">
           <span>0 dB =</span>
