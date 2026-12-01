@@ -94,6 +94,9 @@ protocol.registerSchemesAsPrivileged([
       bypassCSP: true,
       secure: true,
       supportFetchAPI: true,
+      // The renderer (file://) fetches these bytes to draw waveforms and measure
+      // loudness: without CORS the fetch fails and Compare shows no waveform.
+      corsEnabled: true,
     },
   },
 ]);
@@ -349,6 +352,7 @@ app.whenReady().then(() => {
     const baseHeaders = {
       "Content-Type": audioMimeType(path.extname(normalizedPath)),
       "Accept-Ranges": "bytes",
+      "Access-Control-Allow-Origin": "*",
     };
     if (range.kind === "unsatisfiable") {
       return new Response(null, {
@@ -681,6 +685,17 @@ ipcMain.handle(
 
 // Both URLs for one preview: `playUrl` for <audio> (seekable loopback HTTP) and
 // `fetchUrl` for reading the bytes to draw a waveform (fetchable custom protocol).
+// Any audio file on disk, for the standalone A/B player.
+ipcMain.handle("get-audio-file-sources", async (_ev, filePath: string) => {
+  if (typeof filePath !== "string" || !AUDIO_EXTENSIONS.includes(path.extname(filePath).toLowerCase())) return null;
+  try {
+    if (!(await fs.promises.stat(filePath)).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return { playUrl: await getMediaUrl(filePath), fetchUrl: toDawpreviewUrl(filePath) };
+});
+
 ipcMain.handle(
   "get-preview-sources",
   async (_ev, projectName: string, commitId: string, fileName: string) => {

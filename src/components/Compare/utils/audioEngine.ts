@@ -1,4 +1,5 @@
 import { applyAudioSettings } from "@/lib/audioOutput";
+import type { CompareMixer } from "./compareMixer";
 
 export interface AudioEngine {
   /**
@@ -83,22 +84,7 @@ export function createAudioEngine(): AudioEngine {
 
         duration = audioBuffer.duration;
 
-        // Downsample to ~100k points
-        const raw = audioBuffer.getChannelData(0);
-        const NUM_SAMPLES = 100_000;
-        const blockSize = Math.max(1, Math.floor(raw.length / NUM_SAMPLES));
-        const actualSamples = Math.ceil(raw.length / blockSize);
-        peaks = new Float32Array(actualSamples);
-
-        for (let i = 0; i < actualSamples; i++) {
-          let sum = 0;
-          const start = i * blockSize;
-          const end = Math.min(start + blockSize, raw.length);
-          for (let j = start; j < end; j++) {
-            sum += Math.abs(raw[j]);
-          }
-          peaks[i] = sum / (end - start);
-        }
+        peaks = peaksOf(audioBuffer);
       } catch {
         // CORS or network error — set src and let the browser handle playback;
         // the waveform stays empty.
@@ -177,5 +163,49 @@ export function createAudioEngine(): AudioEngine {
       timeListeners.clear();
       endedListeners.clear();
     },
+  };
+}
+
+/** ~100k mean-absolute points of the first channel, for drawing. */
+export function peaksOf(audioBuffer: AudioBuffer): Float32Array {
+  const raw = audioBuffer.getChannelData(0);
+  const NUM_SAMPLES = 100_000;
+  const blockSize = Math.max(1, Math.floor(raw.length / NUM_SAMPLES));
+  const actualSamples = Math.ceil(raw.length / blockSize);
+  const peaks = new Float32Array(actualSamples);
+  for (let i = 0; i < actualSamples; i++) {
+    let sum = 0;
+    const start = i * blockSize;
+    const end = Math.min(start + blockSize, raw.length);
+    for (let j = start; j < end; j++) sum += Math.abs(raw[j]);
+    peaks[i] = sum / (end - start);
+  }
+  return peaks;
+}
+
+/**
+ * One version inside a CompareMixer: decodes the file into the mixer, and its
+ * transport controls drive the mixer's shared clock (every version moves together).
+ */
+export function createMixerEngine(mixer: CompareMixer, id: string): AudioEngine {
+  let duration = 0;
+  return {
+    async load(url: string, peaksUrl?: string) {
+      const response = await fetch(peaksUrl ?? url);
+      if (!response.ok) throw new Error(`Couldn't read the audio (${response.status})`);
+      const buffer = await mixer.decode(await response.arrayBuffer());
+      duration = buffer.duration;
+      mixer.addTrack(id, buffer);
+      return { peaks: peaksOf(buffer), duration, buffer };
+    },
+    play() { void mixer.play(); },
+    pause() { mixer.pause(); },
+    seekTo(time: number) { mixer.seek(time); },
+    getCurrentTime: () => mixer.currentTime(),
+    getDuration: () => duration,
+    isPlaying: () => mixer.isPlaying(),
+    onTimeUpdate: (cb) => mixer.onTimeUpdate(cb),
+    onEnded: (cb) => mixer.onEnded(cb),
+    destroy() { mixer.removeTrack(id); },
   };
 }

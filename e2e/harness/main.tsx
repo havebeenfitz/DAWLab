@@ -6,10 +6,19 @@ import "../../src/index.css";
 import "../../src/pages/History/History.css";
 import CompareView from "../../src/components/Compare/CompareView";
 import { PreviewBar } from "../../src/pages/History/components/PreviewBar";
+import { ABPlayer } from "../../src/pages/ABPlayer/ABPlayer";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 (window as unknown as { ipcRenderer: unknown }).ipcRenderer = {
-  invoke: async (channel: string, _project: string, id: string) =>
-    channel === "get-preview-sources" ? { playUrl: `/${id}.wav`, fetchUrl: `/${id}.wav` } : null,
+  invoke: async (channel: string, a: string, id: string) => {
+    if (channel === "get-preview-sources") return { playUrl: `/${id}.wav`, fetchUrl: `/${id}.wav` };
+    if (channel === "get-audio-file-sources") {
+      const name = a.split("/").pop();
+      return { playUrl: `/${name}`, fetchUrl: `/${name}` };
+    }
+    if (channel === "pick-audio-files") return ["/Users/max/Mixes/quiet.wav", "/Users/max/Mixes/loud.wav"];
+    return null;
+  },
   on() {}, off() {}, removeListener() {}, send() {},
 };
 
@@ -40,14 +49,18 @@ function Player() {
         upload={upload as any}
         canCompare
         onCompare={() => {}}
+        projectName="Ghost Trail"
       />
     </div>
   );
 }
 
 const view = new URLSearchParams(location.search).get("view");
+const page = view === "player"
+  ? <Player />
+  : view === "ab"
+    ? <Routes><Route path="*" element={<ABPlayer />} /></Routes>
+    : <CompareView projectName="Ghost Trail" version={versions[1]} versions={versions} onClose={() => {}} />;
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  view === "player"
-    ? <Player />
-    : <CompareView projectName="Ghost Trail" version={versions[1]} versions={versions} onClose={() => {}} />,
+  <MemoryRouter initialEntries={[view === "ab" ? "/ab" : "/"]}>{page}</MemoryRouter>,
 );

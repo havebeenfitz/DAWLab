@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import logoUrl from "./logo.png";
 import { formatTimeWithTenths } from "./utils/timeUtils";
-import { SkipBack, Play, Pause, Minimize2, Plus, CircleHelp } from "lucide-react";
+import { SkipBack, Play, Pause, X, Plus, CircleHelp } from "lucide-react";
 import { FitIcon, MinusIcon, PlusIcon, LoopIcon } from "./Icons";
 
 interface TopBarProps {
@@ -19,6 +19,7 @@ interface TopBarProps {
   onToggleLoop?: () => void;
   showAddTrack?: boolean;
   onAddTrack?: () => void;
+  addLabel?: string;
   /** Replays the walkthrough. */
   onShowHelp?: () => void;
   onClose: () => void;
@@ -38,6 +39,7 @@ export default function TopBar({
   onToggleLoop,
   showAddTrack,
   onAddTrack,
+  addLabel = "Add version",
   onShowHelp,
   onClose,
 }: TopBarProps) {
@@ -128,19 +130,19 @@ export default function TopBar({
                 title="Add another version to listen to side by side"
               >
                 <Plus size={16} strokeWidth={2.5} />
-                <span>Add version</span>
+                <span>{addLabel}</span>
               </button>
               <div className="top-bar__separator" />
             </>
           )}
           {onShowHelp && (
-            <button type="button" className="toolbar-btn" onClick={onShowHelp} title="How Compare works" aria-label="How Compare works">
+            <button type="button" className="toolbar-btn toolbar-btn--icon" onClick={onShowHelp} title="How Compare works" aria-label="How Compare works">
               <CircleHelp size={18} strokeWidth={2} />
             </button>
           )}
         </div>
-        <button className="download-btn top-bar__download-btn" onClick={onClose} title="Close (Esc)" aria-label="Close comparison">
-          <Minimize2 size={20} strokeWidth={2.5} />
+        <button className="download-btn top-bar__download-btn" onClick={onClose} title="Close the player (Esc)" aria-label="Close the player">
+          <X size={20} strokeWidth={2.5} />
         </button>
       </div>
     </div>

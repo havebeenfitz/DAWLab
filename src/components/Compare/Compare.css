@@ -1034,3 +1034,12 @@
 }
 .compare-page .compare-tutorial__next:hover { background: #1a88ff; }
 .compare-page .compare-tutorial__next:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+
+/* Help and close: two separate square buttons with room between them. */
+.compare-page .top-bar__right { gap: 12px; }
+.compare-page .toolbar-btn--icon { width: 36px; padding: 0; }
+.compare-page .top-bar__download-btn {
+  width: 36px; height: 36px; justify-content: center; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-subtle);
+}
+.compare-page .top-bar__download-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }

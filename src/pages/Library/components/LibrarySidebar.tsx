@@ -1,7 +1,8 @@
-import { Folder as FolderIcon, Library as LibraryIcon, Users, Headphones, LogIn, Settings as SettingsIcon, Loader2, AlertCircle, RefreshCw, Lock } from 'lucide-react';
+import { Folder as FolderIcon, Library as LibraryIcon, Users, Headphones, LogIn, Settings as SettingsIcon, Loader2, AlertCircle, RefreshCw, Lock, GitCompareArrows } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Folder } from '@/types/library';
 import { useSharing } from '@/components/Sharing';
+import { useABItems } from '@/pages/ABPlayer/abStore';
 import './LibrarySidebar.css';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
 export function LibrarySidebar({ folders, currentFolderId, onNavigate }: Props) {
   const navigate = useNavigate();
   const { folders: shared, status, join, syncNow } = useSharing();
+  const abCount = useABItems().length;
   const byPosition = (a: Folder, b: Folder) => (a.position ?? 0) - (b.position ?? 0);
   const own = folders.filter((f) => f.parentId === null && !shared[f.id]).sort(byPosition);
   const sharedFolders = folders.filter((f) => shared[f.id]).sort(byPosition);
@@ -30,6 +32,10 @@ export function LibrarySidebar({ folders, currentFolderId, onNavigate }: Props) 
           aria-current={currentFolderId === null ? 'page' : undefined}
         >
           <LibraryIcon size={15} aria-hidden /> <span>All projects</span>
+        </button>
+        <button type="button" className="lib-sidebar-item" onClick={() => navigate('/ab')} title="Compare any audio files side by side">
+          <GitCompareArrows size={15} aria-hidden /> <span>A/B player</span>
+          {abCount > 0 && <span className="lib-sidebar-meta"><span aria-label={`${abCount} in the A/B player`}>{abCount}</span></span>}
         </button>
       </div>
 

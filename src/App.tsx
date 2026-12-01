@@ -11,6 +11,7 @@ import { Onboarding } from "./components/Onboarding/Onboarding";
 import { Library } from "./pages/Library";
 import { Settings } from "./pages/Settings";
 import { History } from "./pages/History";
+import { ABPlayer } from "./pages/ABPlayer/ABPlayer";
 import CleanStorage from "./pages/Settings/CleanStorage";
 import DitherLab from "./pages/DitherLab/DitherLab";
 import { SharingProvider } from "./components/Sharing";
@@ -108,6 +109,7 @@ function App() {
               <Route path="/settings" element={<Settings />} />
               <Route path="/settings/clean-storage" element={<CleanStorage />} />
               <Route path="/history/:projectId" element={<History />} />
+              <Route path="/ab" element={<ABPlayer />} />
             </Route>
           </Routes>
           </SharingProvider>

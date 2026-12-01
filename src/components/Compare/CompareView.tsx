@@ -11,6 +11,7 @@ import { useWaveformZoom } from "./useWaveformZoom";
 import TrackStats from "./TrackStats";
 import CompareTutorial, { tutorialSeen } from "./CompareTutorial";
 import type { LoudnessAnalysis } from "./utils/loudness";
+import { CompareMixer } from "./utils/compareMixer";
 import "./Compare.css";
 
 /**
@@ -21,6 +22,7 @@ import "./Compare.css";
 
 /** A version with an audio preview, as offered to the comparison. */
 export interface CompareVersion {
+  /** Track id: the commit id for project previews, any unique id otherwise. */
   commitId: string;
   previewFile: string;
   label: string;
@@ -43,6 +45,18 @@ interface CompareViewProps {
    * parent unmounts it, so the History player can take over without a gap.
    */
   onClose: (handoff: CompareHandoff) => void;
+  /** Where a version's audio is; defaults to this project's preview of it. */
+  resolve?: (v: CompareVersion) => Promise<PreviewSources | null>;
+  /**
+   * Standalone A/B player: every entry of `versions` is a track, the list is
+   * owned by the caller (Remove asks it via onRemoveVersion).
+   */
+  loadAll?: boolean;
+  onRemoveVersion?: (id: string) => void;
+  /** Replaces "Add version": add audio files from disk. */
+  onAddFiles?: () => void;
+  /** Audio files dropped on the view. */
+  onDropFiles?: (files: File[]) => void;
 }
 
 export interface CompareHandoff {
@@ -59,7 +73,7 @@ const DEFAULT_LOOP_S = 5;
 const ARROW_STEP_OF_VIEW = 0.02;
 const ARROW_MIN_STEP_S = 0.25;
 
-interface PreviewSources {
+export interface PreviewSources {
   playUrl: string;
   fetchUrl: string;
 }
@@ -92,6 +106,11 @@ export default function CompareView({
   autoPlay = false,
   onTakeover,
   onClose,
+  resolve,
+  loadAll = false,
+  onRemoveVersion,
+  onAddFiles,
+  onDropFiles,
 }: CompareViewProps) {
   const playerRef = useRef<MultiTrackHandle>(null);
   const mobilePlayerRef = useRef<AudioPlayerHandle>(null);
@@ -110,6 +129,18 @@ export default function CompareView({
   const [peaks, setPeaks] = useState<Float32Array>(new Float32Array(0));
   // The active track's own duration; `zoom.duration` is the longest track's.
   const [activeDuration, setActiveDuration] = useState(0);
+  // One Web Audio clock for every version, so switching is seamless.
+  const [mixer, setMixer] = useState<CompareMixer | null>(null);
+  useEffect(() => {
+    const m = new CompareMixer();
+    setMixer(m);
+    return () => m.close();
+  }, []);
+  // Narrow windows show one version only.
+  const firstTrackId = tracks[0]?.id;
+  useEffect(() => {
+    if (isMobile && mixer && firstTrackId) mixer.setActive(firstTrackId);
+  }, [isMobile, mixer, firstTrackId]);
   const [analyses, setAnalyses] = useState<Record<string, LoudnessAnalysis>>({});
   const [showTutorial, setShowTutorial] = useState(() => !tutorialSeen());
   const handleTrackAnalysis = useCallback((id: string, a: LoudnessAnalysis) => {
@@ -122,8 +153,8 @@ export default function CompareView({
 
   const resolveSources = useCallback(
     (v: CompareVersion): Promise<PreviewSources | null> =>
-      window.ipcRenderer.invoke("get-preview-sources", projectName, v.commitId, v.previewFile),
-    [projectName],
+      resolve ? resolve(v) : window.ipcRenderer.invoke("get-preview-sources", projectName, v.commitId, v.previewFile),
+    [projectName, resolve],
   );
 
   const addTrack = useCallback(async (v: CompareVersion): Promise<boolean> => {
@@ -143,6 +174,7 @@ export default function CompareView({
   const versionsRef = useRef(versions);
   versionsRef.current = versions;
   useEffect(() => {
+    if (loadAll) return;
     let cancelled = false;
     const primary = { commitId: primaryId, previewFile: primaryFile, label: primaryLabel };
     addTrack(primary)
@@ -159,7 +191,20 @@ export default function CompareView({
         if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err));
       });
     return () => { cancelled = true; };
-  }, [primaryId, primaryFile, primaryLabel, addTrack]);
+  }, [primaryId, primaryFile, primaryLabel, addTrack, loadAll]);
+
+  // Standalone player: the tracks follow the caller's list.
+  const versionKey = versions.map((v) => v.commitId).join("|");
+  useEffect(() => {
+    if (!loadAll) return;
+    const ids = new Set(versionsRef.current.map((v) => v.commitId));
+    setTracks((prev) => prev.filter((t) => ids.has(t.id)));
+    for (const v of versionsRef.current) {
+      addTrack(v).then((found) => {
+        if (!found) console.error("[Compare] Audio missing for", v.label);
+      }).catch((err: unknown) => console.error("[Compare] Failed to load audio:", err));
+    }
+  }, [loadAll, versionKey, addTrack]);
 
   const candidates = useMemo<TrackEntry[]>(
     () => versions
@@ -178,12 +223,13 @@ export default function CompareView({
   }, [versions, addTrack]);
 
   const handleRemoveTrack = useCallback((trackId: string) => {
+    onRemoveVersion?.(trackId);
     setTracks((prev) => {
       const next = prev.filter((t) => t.id !== trackId);
       if (trackId === activeTrackId && next.length > 0) setActiveTrackId(next[0].id);
       return next;
     });
-  }, [activeTrackId]);
+  }, [activeTrackId, onRemoveVersion]);
 
   // ── Transport ──
   const isMobileRef = useRef(isMobile);
@@ -395,6 +441,8 @@ export default function CompareView({
       className="h-screen text-white flex flex-col overflow-hidden compare-page compare-overlay"
       role="dialog"
       aria-label={`Compare versions of ${projectName}`}
+      onDragOver={onDropFiles ? (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); } : undefined}
+      onDrop={onDropFiles ? (e) => { e.preventDefault(); onDropFiles(Array.from(e.dataTransfer.files)); } : undefined}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.18 }}
@@ -413,8 +461,9 @@ export default function CompareView({
         onZoomIn={() => zoom.zoomBy(1.3, currentTime)}
         loopRange={loopRange}
         onToggleLoop={handleToggleLoop}
-        showAddTrack={tracks.length > 0 && candidates.length > 0}
-        onAddTrack={() => setShowTrackModal(true)}
+        showAddTrack={onAddFiles ? true : tracks.length > 0 && candidates.length > 0}
+        addLabel={onAddFiles ? "Add files" : undefined}
+        onAddTrack={onAddFiles ?? (() => setShowTrackModal(true))}
         onShowHelp={isMobile ? undefined : () => setShowTutorial(true)}
         onClose={handleClose}
       />
@@ -425,6 +474,8 @@ export default function CompareView({
             <AudioPlayer
               ref={mobilePlayerRef}
               audioUrl={tracks[0]?.audioUrl || ""}
+              mixer={mixer ?? undefined}
+              trackId={tracks[0]?.id}
               peaksUrl={tracks[0]?.peaksUrl}
               pxPerSec={zoom.pxPerSec}
               scrollLeft={0}
@@ -464,8 +515,9 @@ export default function CompareView({
               onMouseMove={handleMouseMove}
               onMouseLeave={() => setHoverTime(null)}
             >
-              {tracks.length > 0 ? (
+              {tracks.length > 0 && mixer ? (
                 <MultiTrackView
+                  mixer={mixer}
                   ref={playerRef}
                   tracks={tracks}
                   activeTrackId={activeTrackId}

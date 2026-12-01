@@ -113,6 +113,7 @@ export default function TrackStats({ tracks, activeTrackId, analyses, onSelect, 
                       type="button"
                       className="track-stats__delete"
                       title="Remove from comparison"
+                      aria-label="Remove from comparison"
                       onClick={(e) => { e.stopPropagation(); onDelete(t.id); }}
                     >
                       ×

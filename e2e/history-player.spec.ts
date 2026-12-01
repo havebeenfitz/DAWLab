@@ -45,3 +45,14 @@ test.describe("History preview player", () => {
     expect(await clicks(page)).toEqual({ player: 2, progress: 1 });
   });
 });
+
+test("Add to A/B puts the preview in the A/B player", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("dawlab.abPlayer.items"));
+  await page.goto("/?view=player");
+  await page.getByRole("button", { name: "Add to A/B" }).click();
+  await expect(page.getByRole("button", { name: "In A/B" })).toBeVisible();
+  const items = await page.evaluate(() => JSON.parse(localStorage.getItem("dawlab.abPlayer.items") ?? "[]"));
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({ kind: "preview", project: "Ghost Trail", commitId: "loud" });
+  expect(JSON.parse(await page.getByTestId("clicks").innerText()).player).toBe(0);
+});

@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useRef, useCallback, useState, useEffe
 import { motion, AnimatePresence } from "motion/react";
 import AudioPlayer, { type AudioPlayerHandle, type WaveformContextInfo } from "./WavGraph";
 import type { LoudnessAnalysis } from "./utils/loudness";
+import type { CompareMixer } from "./utils/compareMixer";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface TrackEntry {
@@ -48,6 +49,8 @@ interface MultiTrackViewProps {
     onTrackAnalysis?: (trackId: string, analysis: LoudnessAnalysis) => void;
     /** Draw the version label on each waveform (off when a stats column shows it). */
     showLabels?: boolean;
+    /** Shared clock for every track: switching is a crossfade, not a stop and restart. */
+    mixer?: CompareMixer;
 }
 
 // ── Spring transition matching the waveform wrapper ───────────────────────────
@@ -90,6 +93,7 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
             onActiveTrackDuration,
             onTrackAnalysis,
             showLabels = true,
+            mixer,
         },
         ref
     ) => {
@@ -172,6 +176,21 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
         // If the new track hasn't loaded yet (duration = 0), defer seek+play to handleTrackDuration.
         const prevActiveRef = useRef(activeTrackId);
         useEffect(() => {
+            if (mixer) {
+                // Every version is already playing in sync: just make this one audible.
+                mixer.setActive(activeTrackId);
+                if (pendingSeekRef.current !== null) {
+                    mixer.seek(pendingSeekRef.current);
+                    pendingSeekRef.current = null;
+                }
+                const cached = peaksByTrackRef.current.get(activeTrackId);
+                if (cached) {
+                    onPeaksReadyRef.current?.(cached.peaks);
+                    onActiveTrackDurationRef.current?.(cached.duration);
+                }
+                prevActiveRef.current = activeTrackId;
+                return;
+            }
             const prevId = prevActiveRef.current;
             if (prevId === activeTrackId) return;
 
@@ -202,7 +221,7 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
             }
 
             prevActiveRef.current = activeTrackId;
-        }, [activeTrackId]);
+        }, [activeTrackId, mixer]);
 
         const trackCount    = tracks.length;
 
@@ -244,6 +263,8 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
                                     globalDuration={globalDuration}
                                     trackLabel={showLabels ? track.label : undefined}
                                     onAnalysis={(a) => onTrackAnalysis?.(track.id, a)}
+                                    mixer={mixer}
+                                    trackId={track.id}
                                     isActiveTrack={isActive}
                                     onSelectTrack={() => onActiveTrackChange?.(track.id)}
                                     onDeleteTrack={tracks.length > 1 ? () => onDeleteTrack?.(track.id) : undefined}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, forwardRef, useImperativeHandle } from "react";
 import WaveformCanvas, { type WaveformContextInfo } from "./WaveformCanvas";
-import { createAudioEngine, type AudioEngine } from "./utils/audioEngine";
+import { createAudioEngine, createMixerEngine, type AudioEngine } from "./utils/audioEngine";
+import type { CompareMixer } from "./utils/compareMixer";
 import { analyzeInBackground } from "./utils/analyzeInBackground";
 import type { LoudnessAnalysis } from "./utils/loudness";
 
@@ -43,6 +44,9 @@ interface AudioPlayerProps {
   peaksUrl?: string;
   /** Loudness stats, once the file has been analysed. */
   onAnalysis?: (analysis: LoudnessAnalysis) => void;
+  /** Play through a shared mixer (seamless A/B) as track `trackId`, instead of an own <audio>. */
+  mixer?: CompareMixer;
+  trackId?: string;
 }
 
 const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
@@ -73,6 +77,8 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       onDeleteTrack,
       peaksUrl,
       onAnalysis,
+      mixer,
+      trackId,
     },
     ref
   ) => {
@@ -112,13 +118,13 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       getCurrentTime: () => engineRef.current?.getCurrentTime() ?? 0,
       getDuration: () => engineRef.current?.getDuration() ?? 0,
       get isPlaying() {
-        return isPlaying;
+        return engineRef.current?.isPlaying() ?? isPlaying;
       },
     }));
 
     // Initialize audio engine
     useEffect(() => {
-      const engine = createAudioEngine();
+      const engine = mixer ? createMixerEngine(mixer, trackId ?? audioUrl) : createAudioEngine();
       engineRef.current = engine;
 
       const unsubTime = engine.onTimeUpdate((t) => {
@@ -152,7 +158,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         unsubEnded();
         engine.destroy();
       };
-    }, [audioUrl, peaksUrl]);
+    }, [audioUrl, peaksUrl, mixer, trackId]);
 
     const handleSeek = (time: number) => {
       onSeek?.(time);

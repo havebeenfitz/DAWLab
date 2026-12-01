@@ -512,6 +512,7 @@ export const History: React.FC = () => {
             upload={upload}
             canCompare={compare.versions.length > 1}
             onCompare={() => compare.open()}
+            projectName={passedProject}
           />
         )}
         {!showSettings && (

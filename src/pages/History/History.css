@@ -338,6 +338,11 @@
   color: #fff;
 }
 
+.ab-add-btn.is-added {
+  border-color: rgba(127, 132, 255, 0.45);
+  color: #b9bbff;
+}
+
 .compare-btn:disabled {
   opacity: 0.45;
   cursor: default;

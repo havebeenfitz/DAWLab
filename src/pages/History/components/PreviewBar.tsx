@@ -1,5 +1,7 @@
 import type React from 'react';
-import { Play, Pause, Rewind, GitCompareArrows } from 'lucide-react';
+import { Play, Pause, Rewind, GitCompareArrows, ListPlus, Check } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { addABPreview, previewItemId, useABItems } from '@/pages/ABPlayer/abStore';
 import type { Commit } from '@/types/project.types';
 import type { usePreviewPlayer } from '../hooks/usePreviewPlayer';
 import type { usePreviewUpload } from '../hooks/usePreviewUpload';
@@ -15,9 +17,12 @@ interface Props {
   /** Another version of this alternative has a preview too. */
   canCompare: boolean;
   onCompare: () => void;
+  /** Project name, for adding this preview to the A/B player. */
+  projectName?: string;
 }
 
 interface PlayerContentProps {
+  projectName?: string;
   commit: Commit;
   versionNumber: number | null;
   player: PreviewPlayer;
@@ -28,7 +33,10 @@ interface PlayerContentProps {
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /** Rewind / play controls and the version label, shown once a preview is attached. */
-function PreviewPlayerContent({ commit, versionNumber, player, canCompare, onCompare }: PlayerContentProps) {
+function PreviewPlayerContent({ commit, versionNumber, player, canCompare, onCompare, projectName }: PlayerContentProps) {
+  const navigate = useNavigate();
+  const abItems = useABItems();
+  const inAB = !!projectName && abItems.some((i) => i.id === previewItemId(projectName, String(commit.commit_id)));
   return (
     <div className="preview-player-container">
       <div className="preview-player-content">
@@ -61,6 +69,26 @@ function PreviewPlayerContent({ commit, versionNumber, player, canCompare, onCom
         </div>
         {player.duration > 0 && (
           <span className="player-time">{clock(player.currentTime)} / {clock(player.duration)}</span>
+        )}
+        {projectName && commit.preview_file && (
+          <button
+            type="button"
+            className={`compare-btn ab-add-btn${inAB ? " is-added" : ""}`}
+            onClick={(e: React.MouseEvent) => {
+              e.stopPropagation();
+              if (inAB) { navigate("/ab"); return; }
+              addABPreview({
+                project: projectName,
+                commitId: String(commit.commit_id),
+                previewFile: commit.preview_file!,
+                label: `${projectName} · Version ${versionNumber ?? ""}${commit.message ? ` · ${commit.message}` : ""}`,
+              });
+            }}
+            title={inAB ? "Open the A/B player" : "Add this preview to the A/B player, next to any other audio"}
+          >
+            {inAB ? <Check size={16} strokeWidth={2} aria-hidden /> : <ListPlus size={16} strokeWidth={2} aria-hidden />}
+            <span>{inAB ? "In A/B" : "Add to A/B"}</span>
+          </button>
         )}
         <button
           type="button"
@@ -112,7 +140,7 @@ function PreviewAudio({ player }: { player: PreviewPlayer }) {
 }
 
 /** Preview dropzone at the bottom of a project: drop audio to attach it, click to play. */
-export function PreviewBar({ activeCommit, versionNumber, player, upload, canCompare, onCompare }: Props) {
+export function PreviewBar({ activeCommit, versionNumber, player, upload, canCompare, onCompare, projectName }: Props) {
   const { isDraggingFile, isUploadingPreview } = upload;
   const hasPreview = !!activeCommit?.preview_file;
   return (
@@ -139,6 +167,7 @@ export function PreviewBar({ activeCommit, versionNumber, player, upload, canCom
               player={player}
               canCompare={canCompare}
               onCompare={onCompare}
+              projectName={projectName}
             />
           ) : (
             <span>
