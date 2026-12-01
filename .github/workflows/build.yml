@@ -62,14 +62,11 @@ jobs:
       - run: npm run lint
       - run: npx vitest run
 
+  # Apple Silicon only: Intel Macs are not supported.
   build:
-    name: macOS ${{ matrix.arch }}
+    name: macOS arm64
     needs: test
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x64]
     steps:
       - uses: actions/checkout@v7
 
@@ -106,11 +103,11 @@ jobs:
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
-          npm run pack -- --mac --${{ matrix.arch }}
+          npm run pack -- --mac --arm64
 
       - uses: actions/upload-artifact@v7
         with:
-          name: DAWLab-mac-${{ matrix.arch }}
+          name: DAWLab-mac-arm64
           path: release/**/*-Installer.dmg
           retention-days: 3
           if-no-files-found: error
@@ -136,7 +133,7 @@ jobs:
           make_latest: true
           generate_release_notes: true
           body: |
-            Download the DMG for your Mac: arm64 for Apple Silicon (M1 and newer), x64 for Intel.
+            Download the DMG. Apple Silicon Macs (M1 and newer) only.
 
             Not notarized. After installing run:
             ```

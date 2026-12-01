@@ -12,9 +12,7 @@
   // The notification sound (see docs/THIRD_PARTY_SOUNDS.md); outside the asar so macOS can play it.
   extraResources: [{ from: "resources/sounds", to: "sounds" }],
   mac: {
-    // No arch here: CI runs one job per arch (--x64 / --arm64). Listing both
-    // made every job build both DMGs at once, and the two builds share a
-    // volume name while mounted, which corrupted the arm64 image.
+    // No arch here: CI builds Apple Silicon only (--arm64); Intel Macs are not supported.
     target: ["dmg"],
     icon: "src/assets/icons/logo.icns",
     artifactName: "${productName}-Mac-${arch}-${version}-Installer.${ext}",
