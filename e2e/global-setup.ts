@@ -4,17 +4,20 @@ import { fileURLToPath } from "node:url";
 
 const FS = 44100;
 
-/** 30 s stereo song shape: quiet intro, verse, loud chorus. */
-function song(gain: number, drive: number): Float32Array[] {
+/** 30 s stereo song shape: quiet intro, verse, loud chorus. `bright` adds top end. */
+function song(gain: number, drive: number, bright = 0): Float32Array[] {
   const n = 30 * FS;
   const l = new Float32Array(n), r = new Float32Array(n);
   let seed = 1;
+  let prev = 0;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
   for (let i = 0; i < n; i++) {
     const t = i / FS;
     const env = t < 8 ? 0.15 : t < 18 ? 0.4 : 1;
     const x = env * (0.5 * Math.sin(2 * Math.PI * 110 * t) + 0.3 * Math.sin(2 * Math.PI * 220 * t) + 0.25 * rnd());
-    const shaped = drive > 1 ? Math.tanh(x * drive) / Math.tanh(drive) : x;
+    const driven = drive > 1 ? Math.tanh(x * drive) / Math.tanh(drive) : x;
+    const shaped = driven + bright * (driven - prev);
+    prev = driven;
     l[i] = shaped * gain;
     r[i] = (shaped * 0.95 + 0.05 * Math.sin(2 * Math.PI * 331 * t) * env) * gain;
   }
@@ -39,5 +42,5 @@ export default function globalSetup() {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "harness", ".audio");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "quiet.wav"), wav(song(0.3, 1)));
-  fs.writeFileSync(path.join(dir, "loud.wav"), wav(song(1, 3)));
+  fs.writeFileSync(path.join(dir, "loud.wav"), wav(song(0.8, 3, 1.5)));
 }

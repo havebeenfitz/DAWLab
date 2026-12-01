@@ -28,6 +28,91 @@ export interface LoudnessAnalysis {
   curve: Float32Array;
   /** Seconds between curve points. */
   curveStep: number;
+  /** Average tonal balance: level per band (dB), centred so the 50 Hz–16 kHz mean is 0. */
+  spectrum: Float32Array;
+}
+
+// ── Tonal balance ("mix EQ") ───────────────────────────────────────────────
+// Long-term average spectrum of the mid (L+R) signal, Hann windowed, in
+// 1/6-octave bands from 20 Hz to 20 kHz. Centred on its own mean, so two
+// versions compare by shape (tone), not by how loud they are.
+const FFT_SIZE = 4096;
+const BANDS_PER_OCTAVE = 6;
+const F_LOW = 20;
+const F_HIGH = 20000;
+
+/** Centre frequencies of the tonal-balance bands. */
+export const SPECTRUM_FREQS: Float32Array = (() => {
+  const n = Math.floor(Math.log2(F_HIGH / F_LOW) * BANDS_PER_OCTAVE) + 1;
+  return Float32Array.from({ length: n }, (_, i) => F_LOW * Math.pow(2, i / BANDS_PER_OCTAVE));
+})();
+
+function fftMagnitudes(re: Float64Array, im: Float64Array) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2;
+        const tr = re[b] * cr - im[b] * ci;
+        const ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti;
+        re[a] += tr; im[a] += ti;
+        const nr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+export function tonalBalance(channels: Float32Array[], fs: number): Float32Array {
+  const n = channels[0]?.length ?? 0;
+  const power = new Float64Array(FFT_SIZE / 2 + 1);
+  const win = Float64Array.from({ length: FFT_SIZE }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1)));
+  const re = new Float64Array(FFT_SIZE), im = new Float64Array(FFT_SIZE);
+  let frames = 0;
+  for (let start = 0; start + FFT_SIZE <= n; start += FFT_SIZE / 2) {
+    for (let i = 0; i < FFT_SIZE; i++) {
+      let v = 0;
+      for (const ch of channels) v += ch[start + i];
+      re[i] = (v / channels.length) * win[i];
+      im[i] = 0;
+    }
+    fftMagnitudes(re, im);
+    for (let k = 0; k <= FFT_SIZE / 2; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+    frames++;
+  }
+  const out = new Float32Array(SPECTRUM_FREQS.length);
+  if (frames === 0) return out;
+  const binHz = fs / FFT_SIZE;
+  const half = Math.pow(2, 1 / (2 * BANDS_PER_OCTAVE));
+  for (let b = 0; b < SPECTRUM_FREQS.length; b++) {
+    const lo = SPECTRUM_FREQS[b] / half, hi = SPECTRUM_FREQS[b] * half;
+    // Bands narrower than one bin (lowest octaves) borrow the nearest bins.
+    const k0 = Math.max(1, Math.floor(lo / binHz));
+    let k1 = Math.min(FFT_SIZE / 2, Math.ceil(hi / binHz));
+    if (k1 <= k0) k1 = k0 + 1;
+    let sum = 0;
+    for (let k = k0; k < k1; k++) sum += power[k];
+    const mean = sum / (k1 - k0) / frames;
+    out[b] = mean > 0 ? 10 * Math.log10(mean) : -120;
+  }
+  // Centre on the 50 Hz–16 kHz mean so only the shape counts.
+  let ref = 0, count = 0;
+  for (let b = 0; b < out.length; b++) {
+    if (SPECTRUM_FREQS[b] >= 50 && SPECTRUM_FREQS[b] <= 16000) { ref += out[b]; count++; }
+  }
+  ref /= Math.max(1, count);
+  for (let b = 0; b < out.length; b++) out[b] -= ref;
+  return out;
 }
 
 const HOP_S = 0.1;
@@ -225,5 +310,6 @@ export function analyzeLoudness(channels: Float32Array[], sampleRate: number): L
     balance,
     curve,
     curveStep: HOP_S,
+    spectrum: tonalBalance(chs, sampleRate),
   };
 }

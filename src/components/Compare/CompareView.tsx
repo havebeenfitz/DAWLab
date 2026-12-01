@@ -9,6 +9,7 @@ import TimelineRuler from "./TimelineRuler";
 import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
 import { useWaveformZoom } from "./useWaveformZoom";
 import TrackStats from "./TrackStats";
+import CompareEQ from "./CompareEQ";
 import CompareTutorial, { tutorialSeen } from "./CompareTutorial";
 import type { LoudnessAnalysis } from "./utils/loudness";
 import { CompareMixer } from "./utils/compareMixer";
@@ -142,6 +143,14 @@ export default function CompareView({
     if (isMobile && mixer && firstTrackId) mixer.setActive(firstTrackId);
   }, [isMobile, mixer, firstTrackId]);
   const [analyses, setAnalyses] = useState<Record<string, LoudnessAnalysis>>({});
+  const [showEq, setShowEq] = useState(() => {
+    try { return localStorage.getItem("dawlab.compareEqOpen") === "1"; } catch { return false; }
+  });
+  const toggleEq = () => setShowEq((v) => {
+    try { localStorage.setItem("dawlab.compareEqOpen", v ? "0" : "1"); } catch { /* not remembered */ }
+    return !v;
+  });
+  const [eqReferenceId, setEqReferenceId] = useState<string | null>(null);
   const [showTutorial, setShowTutorial] = useState(() => !tutorialSeen());
   const handleTrackAnalysis = useCallback((id: string, a: LoudnessAnalysis) => {
     setAnalyses((prev) => ({ ...prev, [id]: a }));
@@ -555,9 +564,31 @@ export default function CompareView({
               )}
             </div>
             </div>
-            {tracks.length > 1 && (
-              <p className="compare-hint">↑ ↓ switch versions at the same spot · ← → move (Shift: faster) · Space plays and pauses</p>
+            {showEq && tracks.length > 0 && (
+              <CompareEQ
+                tracks={tracks}
+                activeTrackId={activeTrackId}
+                analyses={analyses}
+                referenceId={eqReferenceId}
+                onReferenceChange={setEqReferenceId}
+              />
             )}
+            <div className="compare-footer">
+              <p className="compare-hint">
+                {tracks.length > 1 ? "↑ ↓ switch versions at the same spot · ← → move (Shift: faster) · Space plays and pauses" : ""}
+              </p>
+              {tracks.length > 0 && (
+                <button
+                  type="button"
+                  className={`compare-eq-toggle${showEq ? " is-on" : ""}`}
+                  onClick={toggleEq}
+                  aria-pressed={showEq}
+                  title="Average tonal balance of the version you hear against another one"
+                >
+                  Compare EQ
+                </button>
+              )}
+            </div>
           </div>
 
           <AnimatePresence>

@@ -101,3 +101,33 @@ test.describe("Compare versions", () => {
     expect(Math.abs((await timerSeconds(page)) - before)).toBeLessThan(0.3);
   });
 });
+
+test("Compare EQ shows the tone of the version you hear against another, by region", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("dawlab.compareTutorialSeen", "1");
+    if (!sessionStorage.getItem("eqSeeded")) {
+      sessionStorage.setItem("eqSeeded", "1");
+      localStorage.removeItem("dawlab.compareEqOpen");
+    }
+  });
+  await page.goto("/");
+  await expect(page.locator(".stat-tile--pending")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".compare-eq")).toHaveCount(0);
+  await page.getByRole("button", { name: "Compare EQ" }).click();
+  const eq = page.locator(".compare-eq");
+  await expect(eq).toBeVisible();
+  await expect(eq.locator(".compare-eq__line--active")).toHaveCount(1);
+  await expect(eq.locator(".compare-eq__line--ref")).toHaveCount(1);
+  await expect(eq.locator(".compare-eq__line--diff")).toHaveCount(1);
+  await expect(eq.locator(".compare-eq__region")).toHaveCount(5);
+  await expect(eq.locator(".compare-eq__region--pending")).toHaveCount(0);
+  // The driven master has more top end than the clean mix.
+  const highs = eq.locator(".compare-eq__region", { hasText: "Highs" });
+  await expect(highs).toContainText("more");
+  // Switching versions flips the comparison.
+  await page.keyboard.press("ArrowDown");
+  await expect(highs).toContainText("less");
+  // Stays open next time.
+  await page.reload();
+  await expect(page.locator(".compare-eq")).toBeVisible();
+});

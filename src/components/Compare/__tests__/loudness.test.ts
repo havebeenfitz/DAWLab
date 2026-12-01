@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeLoudness } from '../utils/loudness';
+import { analyzeLoudness, SPECTRUM_FREQS } from '../utils/loudness';
 
 const FS = 48000;
 const sine = (seconds: number, amp: number, freq = 997, phase = 0) => {
@@ -52,5 +52,32 @@ describe('loudness analysis', () => {
     const s = sine(5, 0.5);
     const inv = s.map((v) => -v);
     expect(analyzeLoudness([s, inv], FS).correlation).toBeCloseTo(-1, 3);
+  });
+});
+
+describe('tonal balance', () => {
+  const noise = (seconds: number, seed = 7) => {
+    let s = seed;
+    return Float32Array.from({ length: Math.round(seconds * FS) }, () => ((s = (s * 16807) % 2147483647) / 2147483647) * 2 - 1);
+  };
+  const at = (spectrum: Float32Array, f: number) => {
+    let best = 0;
+    SPECTRUM_FREQS.forEach((c, i) => { if (Math.abs(Math.log(c / f)) < Math.abs(Math.log(SPECTRUM_FREQS[best] / f))) best = i; });
+    return spectrum[best];
+  };
+
+  it('is flat for white noise and ignores level', () => {
+    const n = noise(5);
+    const quiet = n.map((v) => v * 0.1);
+    const a = analyzeLoudness([n, n], FS).spectrum;
+    const b = analyzeLoudness([quiet, quiet], FS).spectrum;
+    expect(Math.abs(at(a, 100) - at(a, 5000))).toBeLessThan(1.5);
+    for (let i = 0; i < a.length; i++) expect(Math.abs(a[i] - b[i])).toBeLessThan(0.01);
+  });
+
+  it('shows where a tone sits', () => {
+    const a = analyzeLoudness([sine(5, 0.5, 1000), sine(5, 0.5, 1000)], FS).spectrum;
+    expect(at(a, 1000)).toBeGreaterThan(at(a, 200) + 30);
+    expect(at(a, 1000)).toBeGreaterThan(at(a, 8000) + 30);
   });
 });
