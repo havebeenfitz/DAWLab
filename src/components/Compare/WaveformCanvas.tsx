@@ -35,6 +35,16 @@ function getLodLevel(pps: number, basePPS: number): LodLevel {
   return 3;
 }
 
+// Short-term loudness → waveform colour: blue-violet at -24 LUFS and below, coral at -8 and above.
+const QUIET = [92, 96, 204] as const;
+const LOUD  = [236, 98, 78] as const;
+export function loudnessColor(lufs: number, alpha: number): string {
+  const t = Number.isFinite(lufs) ? Math.max(0, Math.min(1, (lufs + 24) / 16)) : 0;
+  const e = t * t * (3 - 2 * t);
+  const c = (i: 0 | 1 | 2) => Math.round(QUIET[i] + (LOUD[i] - QUIET[i]) * e);
+  return `rgba(${c(0)}, ${c(1)}, ${c(2)}, ${alpha})`;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 export type WaveformContextInfo =
   | { x: number; y: number; type: "selection"; range: { start: number; end: number } }
@@ -52,6 +62,10 @@ interface WaveformCanvasProps {
   globalDuration?: number;
   trackLabel?: string;
   isActiveTrack?: boolean;
+  /** Short-term loudness over time (LUFS); colours the waveform when present. */
+  loudnessCurve?: Float32Array;
+  /** Seconds between `loudnessCurve` points. */
+  loudnessStep?: number;
   onSelectTrack?: () => void;
   onDeleteTrack?: () => void;
   onPeaksReady?: (peaks: Float32Array) => void;
@@ -128,6 +142,8 @@ export default function WaveformCanvas({
   globalDuration: _globalDuration,
   trackLabel,
   isActiveTrack = true,
+  loudnessCurve,
+  loudnessStep = 0.1,
   onSelectTrack,
   onDeleteTrack,
   onSeek,
@@ -148,6 +164,9 @@ export default function WaveformCanvas({
   const pxPerSecRef       = useRef(pxPerSec);           pxPerSecRef.current       = pxPerSec;
   const scrollLeftRef     = useRef(scrollLeft);         scrollLeftRef.current     = scrollLeft;
   const currentTimeRef    = useRef(currentTime);        currentTimeRef.current    = currentTime;
+  const curveRef          = useRef(loudnessCurve);      curveRef.current          = loudnessCurve;
+  const curveStepRef      = useRef(loudnessStep);       curveStepRef.current      = loudnessStep;
+  const activeRef         = useRef(isActiveTrack);      activeRef.current         = isActiveTrack;
 
   // Selection / drag refs (read inside compositeFrame without a dep)
   const selectionRef    = useRef<{ start: number; end: number } | null>(null);
@@ -272,7 +291,7 @@ export default function WaveformCanvas({
     // A. Played region — white fill overlay
     const playheadBakeX = (currentTimeRef.current * baked.pps - baked.sl) * DPR;
     if (playheadBakeX > 0) {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.fillStyle = curveRef.current?.length ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.55)";
       ctx.fillRect(0, 0, playheadBakeX, baked.canvasH);
     }
 
@@ -396,8 +415,26 @@ export default function WaveformCanvas({
     const offCtx = baseOffscreenRef.current.getContext("2d")!;
     offCtx.clearRect(0, 0, targetW, targetH);
 
-    offCtx.fillStyle = "rgba(255, 255, 255, 0.20)";
-    offCtx.fill(fullPath);
+    const curve = curveRef.current;
+    if (curve && curve.length > 0) {
+      // Coloured by short-term loudness, like a mastering meter: quiet = blue, loud = coral.
+      const alpha = activeRef.current ? 0.9 : 0.45;
+      const step = curveStepRef.current;
+      offCtx.save();
+      offCtx.clip(fullPath);
+      const first = Math.max(0, Math.floor(bakeSL / bakePPS / step));
+      const last = Math.min(curve.length - 1, Math.ceil((bakeSL + w) / bakePPS / step));
+      for (let i = first; i <= last; i++) {
+        const x0 = (i * step * bakePPS - bakeSL) * DPR;
+        const x1 = ((i + 1) * step * bakePPS - bakeSL) * DPR;
+        offCtx.fillStyle = loudnessColor(curve[i], alpha);
+        offCtx.fillRect(Math.floor(x0), 0, Math.ceil(x1 - x0) + 1, targetH);
+      }
+      offCtx.restore();
+    } else {
+      offCtx.fillStyle = activeRef.current ? "rgba(255, 255, 255, 0.20)" : "rgba(255, 255, 255, 0.12)";
+      offCtx.fill(fullPath);
+    }
 
     bakedStateRef.current = { pps: bakePPS, sl: bakeSL, lod, canvasW: targetW, canvasH: targetH };
 
@@ -534,6 +571,11 @@ export default function WaveformCanvas({
     paddedPeaksCacheRef.current = null;
     scheduleDraw("quality");
   }, [peaks, duration, scheduleDraw]);
+
+  // Loudness colours arrive after the peaks, and dim with the active track.
+  useEffect(() => {
+    scheduleDraw("quality");
+  }, [loudnessCurve, isActiveTrack, scheduleDraw]);
 
   // globalDuration: invalidate padded-peaks cache and rebake so the silence
   // padding updates when a new (longer) comparison track is added.

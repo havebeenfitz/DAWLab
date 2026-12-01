@@ -8,6 +8,9 @@ import TopBar from "./TopBar";
 import TimelineRuler from "./TimelineRuler";
 import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
 import { useWaveformZoom } from "./useWaveformZoom";
+import TrackStats from "./TrackStats";
+import CompareTutorial, { tutorialSeen } from "./CompareTutorial";
+import type { LoudnessAnalysis } from "./utils/loudness";
 import "./Compare.css";
 
 /**
@@ -52,6 +55,9 @@ export interface CompareHandoff {
 const HANDOFF_DRIFT_S = 0.08;
 const MOBILE_MAX_WIDTH = 768;
 const DEFAULT_LOOP_S = 5;
+/** Arrow keys move the playhead by this share of the visible width; Shift moves 5x. */
+const ARROW_STEP_OF_VIEW = 0.02;
+const ARROW_MIN_STEP_S = 0.25;
 
 interface PreviewSources {
   playUrl: string;
@@ -104,6 +110,11 @@ export default function CompareView({
   const [peaks, setPeaks] = useState<Float32Array>(new Float32Array(0));
   // The active track's own duration; `zoom.duration` is the longest track's.
   const [activeDuration, setActiveDuration] = useState(0);
+  const [analyses, setAnalyses] = useState<Record<string, LoudnessAnalysis>>({});
+  const [showTutorial, setShowTutorial] = useState(() => !tutorialSeen());
+  const handleTrackAnalysis = useCallback((id: string, a: LoudnessAnalysis) => {
+    setAnalyses((prev) => ({ ...prev, [id]: a }));
+  }, []);
 
   const zoom = useWaveformZoom(isMobile);
   const currentTimeRef = useRef(0);
@@ -186,17 +197,51 @@ export default function CompareView({
     activePlayer()?.seekTo(0);
   }, [activePlayer]);
 
+  // Keyboard: Space plays, Up/Down switch versions, Left/Right move the playhead (Shift: faster).
+  const tracksRef = useRef<TrackEntry[]>(tracks);
+  tracksRef.current = tracks;
+  const activeTrackIdRef = useRef(activeTrackId);
+  activeTrackIdRef.current = activeTrackId;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key !== " " && e.code !== "Space") return;
-      e.preventDefault();
-      if (isPlaying) handlePause();
-      else handlePlay();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === " " || e.code === "Space") {
+        e.preventDefault();
+        if (isPlaying) handlePause();
+        else handlePlay();
+        return;
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const list = tracksRef.current;
+        if (list.length < 2) return;
+        e.preventDefault();
+        const i = list.findIndex((t) => t.id === activeTrackIdRef.current);
+        const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowUp" ? -1 : 1)))];
+        if (next && next.id !== activeTrackIdRef.current) setActiveTrackId(next.id);
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const z = zoomRef.current;
+        if (z.duration <= 0 || z.pxPerSec <= 0) return;
+        e.preventDefault();
+        const viewS = z.containerWidth / z.pxPerSec;
+        const step = Math.max(ARROW_MIN_STEP_S, viewS * ARROW_STEP_OF_VIEW) * (e.shiftKey ? 5 : 1);
+        const now = activePlayer()?.getCurrentTime() ?? currentTimeRef.current;
+        const t = Math.max(0, Math.min(z.duration, now + (e.key === "ArrowLeft" ? -step : step)));
+        activePlayer()?.seekTo(t);
+        // Zoomed in: scroll so the playhead stays in view.
+        const x = t * z.pxPerSec - z.scrollLeft;
+        if (x < z.containerWidth * 0.1 || x > z.containerWidth * 0.9) {
+          z.setView(t * z.pxPerSec - z.containerWidth / 2, z.pxPerSec);
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isPlaying, handlePlay, handlePause]);
+  }, [isPlaying, handlePlay, handlePause, activePlayer]);
 
   // Take over from the History player once the audio is ready: start at its
   // live position, and let it stop only when ours is actually running (see
@@ -247,7 +292,7 @@ export default function CompareView({
 
   // Esc leaves full screen, unless it is dismissing something inside the view.
   const escBlockedRef = useRef(false);
-  escBlockedRef.current = menu !== null || showTrackModal;
+  escBlockedRef.current = menu !== null || showTrackModal || showTutorial;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || escBlockedRef.current) return;
@@ -370,6 +415,7 @@ export default function CompareView({
         onToggleLoop={handleToggleLoop}
         showAddTrack={tracks.length > 0 && candidates.length > 0}
         onAddTrack={() => setShowTrackModal(true)}
+        onShowHelp={isMobile ? undefined : () => setShowTutorial(true)}
         onClose={handleClose}
       />
 
@@ -402,6 +448,16 @@ export default function CompareView({
               onUpdateView={zoom.setView}
               visible={zoomedIn}
             />
+            <div className="compare-tracks">
+            {tracks.length > 0 && (
+              <TrackStats
+                tracks={tracks}
+                activeTrackId={activeTrackId}
+                analyses={analyses}
+                onSelect={setActiveTrackId}
+                onDelete={handleRemoveTrack}
+              />
+            )}
             <div
               ref={zoom.containerRef}
               className="waveform-wrapper waveform-wrapper--compare"
@@ -420,6 +476,8 @@ export default function CompareView({
                   onWaveformContextMenu={handleContextMenu}
                   onActiveTrackChange={setActiveTrackId}
                   onDeleteTrack={handleRemoveTrack}
+                  onTrackAnalysis={handleTrackAnalysis}
+                  showLabels={false}
                   {...sharedWaveProps}
                 />
               ) : (
@@ -444,8 +502,9 @@ export default function CompareView({
                 />
               )}
             </div>
+            </div>
             {tracks.length > 1 && (
-              <p className="compare-hint">Click a track to switch to it at the same spot. Space plays and pauses.</p>
+              <p className="compare-hint">↑ ↓ switch versions at the same spot · ← → move (Shift: faster) · Space plays and pauses</p>
             )}
           </div>
 
@@ -456,6 +515,8 @@ export default function CompareView({
           </AnimatePresence>
         </div>
       )}
+
+      {showTutorial && !isMobile && tracks.length > 0 && <CompareTutorial onDone={() => setShowTutorial(false)} />}
 
       {showTrackModal && (
         <TrackSelectorModal

@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, useRef, useCallback, useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import AudioPlayer, { type AudioPlayerHandle, type WaveformContextInfo } from "./WavGraph";
+import type { LoudnessAnalysis } from "./utils/loudness";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface TrackEntry {
@@ -44,14 +45,24 @@ interface MultiTrackViewProps {
     onDurationChange?: (duration: number) => void;
     onPeaksReady?: (peaks: Float32Array) => void;
     onActiveTrackDuration?: (duration: number) => void;
+    onTrackAnalysis?: (trackId: string, analysis: LoudnessAnalysis) => void;
+    /** Draw the version label on each waveform (off when a stats column shows it). */
+    showLabels?: boolean;
 }
 
 // ── Spring transition matching the waveform wrapper ───────────────────────────
-const SPRING = { type: "spring" as const, stiffness: 400, damping: 30 };
+export const TRACK_SPRING = { type: "spring" as const, stiffness: 400, damping: 30 };
+const SPRING = TRACK_SPRING;
 const INSTANT = { duration: 0 };
 
 // Proportion of total height the active track takes (adjustable)
 const ACTIVE_TRACK_WEIGHT = 0.5;
+
+/** Flex share of a track row: the active one takes half, the rest split the other half. */
+export function trackFlex(isActive: boolean, count: number): number {
+    if (count <= 1) return 1;
+    return isActive ? ACTIVE_TRACK_WEIGHT : (1 - ACTIVE_TRACK_WEIGHT) / (count - 1);
+}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
@@ -77,6 +88,8 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
             onDurationChange,
             onPeaksReady,
             onActiveTrackDuration,
+            onTrackAnalysis,
+            showLabels = true,
         },
         ref
     ) => {
@@ -192,8 +205,6 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
         }, [activeTrackId]);
 
         const trackCount    = tracks.length;
-        const activeScale   = trackCount > 1 ? ACTIVE_TRACK_WEIGHT : 1;
-        const inactiveScale = trackCount > 1 ? (1 - ACTIVE_TRACK_WEIGHT) / (trackCount - 1) : 0;
 
         // Store ref for a track
         const setPlayerRef = useCallback((trackId: string, handle: AudioPlayerHandle | null) => {
@@ -215,7 +226,7 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
                                 key={track.id}
                                 className="multi-track-row"
                                 initial={{ flex: 0, opacity: 0 }}
-                                animate={{ flex: isActive ? activeScale : inactiveScale, opacity: 1 }}
+                                animate={{ flex: trackFlex(isActive, trackCount), opacity: 1 }}
                                 exit={{ flex: 0, opacity: 0 }}
                                 transition={isResizing ? INSTANT : SPRING}
                                 style={{
@@ -231,7 +242,8 @@ const MultiTrackView = forwardRef<MultiTrackHandle, MultiTrackViewProps>(
                                     peaksUrl={track.peaksUrl}
                                     heightScale={1}
                                     globalDuration={globalDuration}
-                                    trackLabel={track.label}
+                                    trackLabel={showLabels ? track.label : undefined}
+                                    onAnalysis={(a) => onTrackAnalysis?.(track.id, a)}
                                     isActiveTrack={isActive}
                                     onSelectTrack={() => onActiveTrackChange?.(track.id)}
                                     onDeleteTrack={tracks.length > 1 ? () => onDeleteTrack?.(track.id) : undefined}

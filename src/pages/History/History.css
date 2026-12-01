@@ -182,9 +182,10 @@
 /* A small inline control at the end of the page: never floats over the panels. */
 .preview-dropzone-container {
   position: static;
-  margin: 12px auto 0;
+  /* The bottom gap keeps it clear of the seek bar along the window's bottom edge. */
+  margin: 12px auto 24px;
   width: 100%;
-  max-width: 520px;
+  max-width: 760px;
   pointer-events: none;
 }
 
@@ -193,11 +194,11 @@
   background-color: #1C1C1C;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border: 1px dashed rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  padding: 0 1rem;
-  height: 34px;
+  border-radius: 12px;
+  padding: 0 12px 0 16px;
+  height: 44px;
   color: rgba(255, 255, 255, 0.4);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -207,6 +208,13 @@
   transition: all 0.2s ease;
   width: 100%;
   box-sizing: border-box;
+}
+
+.preview-dropzone-container.has-preview .preview-dropzone {
+  height: 64px;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.08);
+  background-color: #1e1e20;
 }
 
 .preview-dropzone:hover {
@@ -257,14 +265,14 @@
 .preview-player-content {
   display: flex;
   align-items: center;
-  gap: 1.5rem;
+  gap: 20px;
   width: 100%;
 }
 
 .player-controls {
   display: flex;
   align-items: center;
-  gap: 0.25rem; /* Very close together */
+  gap: 6px;
 }
 
 .play-icon-container {
@@ -274,7 +282,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px; /* Reduced padding */
+  padding: 6px;
+  border-radius: 50%;
   cursor: pointer;
   transition: transform 0.2s ease, color 0.2s ease;
 }
@@ -282,6 +291,17 @@
 .play-icon-container:hover {
   transform: scale(1.1);
   color: #fff;
+}
+
+.play-icon-container:not(.rewind-btn) {
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.play-icon-container:not(.rewind-btn):hover {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .rewind-btn {
@@ -299,9 +319,9 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.06);
   color: rgba(255, 255, 255, 0.9);
@@ -325,26 +345,35 @@
 
 .player-info {
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   flex: 1;
+  min-width: 0;
 }
 
 .version-label {
   color: #ffffff;
-  font-size: 0.9rem;
+  font-size: 15px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .commit-message-preview {
-  color: rgba(255, 255, 255, 0.3);
-  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
   font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 300px;
+  max-width: 100%;
+}
+
+.player-time {
+  flex: none;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Audio Progress Bar */
@@ -360,14 +389,15 @@
   transition: height 0.2s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s ease;
 }
 
-/* Proximity sensor: triggers expansion when mouse is nearby */
+/* Proximity sensor: grows the bar when the pointer is near. Kept shorter than the
+   gap under the player so it never takes clicks meant for the player. */
 .audio-progress-container::before {
   content: '';
   position: absolute;
   bottom: 0;
   left: 0;
   width: 100%;
-  height: 40px; /* Larger hit area */
+  height: 16px;
   background: transparent;
   pointer-events: auto;
 }

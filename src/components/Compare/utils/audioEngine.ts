@@ -6,7 +6,7 @@ export interface AudioEngine {
    * from the loopback media server, which the renderer can't fetch cross-origin,
    * so callers pass the fetchable dawpreview:// URL for the same file here.
    */
-  load(url: string, peaksUrl?: string): Promise<{ peaks: Float32Array; duration: number }>;
+  load(url: string, peaksUrl?: string): Promise<{ peaks: Float32Array; duration: number; buffer: AudioBuffer | null }>;
   play(): void;
   pause(): void;
   seekTo(time: number): void;
@@ -70,6 +70,7 @@ export function createAudioEngine(): AudioEngine {
   return {
     async load(url: string, peaksUrl?: string) {
       const resolvedUrl = url;
+      let decoded: AudioBuffer | null = null;
 
       // Try to fetch + decode for peak extraction; fall back to audio-element-only if CORS blocks it
       try {
@@ -78,6 +79,7 @@ export function createAudioEngine(): AudioEngine {
         const audioCtx = new AudioContext();
         const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
         await audioCtx.close();
+        decoded = audioBuffer;
 
         duration = audioBuffer.duration;
 
@@ -114,7 +116,7 @@ export function createAudioEngine(): AudioEngine {
 
       if (!duration) duration = audio.duration || 0;
 
-      return { peaks, duration };
+      return { peaks, duration, buffer: decoded };
     },
 
     play() {

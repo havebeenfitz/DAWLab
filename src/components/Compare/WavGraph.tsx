@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, forwardRef, useImperativeHandle } from "react";
 import WaveformCanvas, { type WaveformContextInfo } from "./WaveformCanvas";
 import { createAudioEngine, type AudioEngine } from "./utils/audioEngine";
+import { analyzeInBackground } from "./utils/analyzeInBackground";
+import type { LoudnessAnalysis } from "./utils/loudness";
 
 export type { WaveformContextInfo };
 
@@ -39,6 +41,8 @@ interface AudioPlayerProps {
   onDeleteTrack?: () => void;
   /** Fetchable URL for the same audio, used to decode peaks (see AudioEngine.load). */
   peaksUrl?: string;
+  /** Loudness stats, once the file has been analysed. */
+  onAnalysis?: (analysis: LoudnessAnalysis) => void;
 }
 
 const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
@@ -68,12 +72,16 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       onSelectTrack,
       onDeleteTrack,
       peaksUrl,
+      onAnalysis,
     },
     ref
   ) => {
     const engineRef = useRef<AudioEngine | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [peaks, setPeaks] = useState<Float32Array>(new Float32Array(0));
+    const [analysis, setAnalysis] = useState<LoudnessAnalysis | null>(null);
+    const onAnalysisRef = useRef(onAnalysis);
+    onAnalysisRef.current = onAnalysis;
 
     // Stable callback refs
     const onTimeUpdateRef = useRef(onTimeUpdate);
@@ -122,15 +130,24 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         onPlayStateChangeRef.current?.(false);
       });
 
-      engine.load(audioUrl, peaksUrl).then(({ peaks: p, duration: d }) => {
+      let cancelled = false;
+      engine.load(audioUrl, peaksUrl).then(({ peaks: p, duration: d, buffer }) => {
         setPeaks(p);
         onDurationChangeRef.current?.(d);
         onPeaksReadyRef.current?.(p);
+        if (buffer) {
+          analyzeInBackground(buffer).then((a) => {
+            if (cancelled) return;
+            setAnalysis(a);
+            onAnalysisRef.current?.(a);
+          }).catch((err) => console.warn("[Compare] Loudness analysis failed:", err));
+        }
       }).catch((err) => {
         onLoadErrorRef.current?.(err);
       });
 
       return () => {
+        cancelled = true;
         unsubTime();
         unsubEnded();
         engine.destroy();
@@ -153,6 +170,8 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         globalDuration={globalDuration}
         trackLabel={trackLabel}
         isActiveTrack={isActiveTrack}
+        loudnessCurve={analysis?.curve}
+        loudnessStep={analysis?.curveStep}
         onSelectTrack={onSelectTrack}
         onDeleteTrack={onDeleteTrack}
         onSeek={handleSeek}

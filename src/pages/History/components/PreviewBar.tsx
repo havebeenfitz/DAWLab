@@ -25,6 +25,8 @@ interface PlayerContentProps {
   onCompare: () => void;
 }
 
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
 /** Rewind / play controls and the version label, shown once a preview is attached. */
 function PreviewPlayerContent({ commit, versionNumber, player, canCompare, onCompare }: PlayerContentProps) {
   return (
@@ -36,16 +38,16 @@ function PreviewPlayerContent({ commit, versionNumber, player, canCompare, onCom
             onClick={player.handleRewind}
             title="Rewind 10s"
           >
-            <Rewind size={20} strokeWidth={1.5} />
+            <Rewind size={22} strokeWidth={1.5} />
           </button>
           <button
             className="play-icon-container"
             onClick={player.handleTogglePlay}
           >
             {player.isPlaying ? (
-              <Pause size={24} strokeWidth={1.5} />
+              <Pause size={22} strokeWidth={1.75} fill="currentColor" />
             ) : (
-              <Play size={24} strokeWidth={1.5} />
+              <Play size={22} strokeWidth={1.75} fill="currentColor" style={{ marginLeft: 2 }} />
             )}
           </button>
         </div>
@@ -57,6 +59,9 @@ function PreviewPlayerContent({ commit, versionNumber, player, canCompare, onCom
             {commit.message}
           </span>
         </div>
+        {player.duration > 0 && (
+          <span className="player-time">{clock(player.currentTime)} / {clock(player.duration)}</span>
+        )}
         <button
           type="button"
           className="compare-btn"
