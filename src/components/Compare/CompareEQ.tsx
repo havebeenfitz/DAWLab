@@ -1,71 +1,95 @@
 import { useMemo, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { SPECTRUM_FREQS, type LoudnessAnalysis } from "./utils/loudness";
 import type { TrackEntry } from "./MultiTrackView";
+import { trackColor } from "./trackColors";
 
 interface Props {
   tracks: TrackEntry[];
   activeTrackId: string;
   analyses: Record<string, LoudnessAnalysis | undefined>;
-  referenceId: string | null;
+  /** "average" or a track id: the curve drawn as the flat 0 dB line. */
+  referenceId: string;
   onReferenceChange: (id: string) => void;
 }
 
 const F_MIN = 20, F_MAX = 20000;
-const W = 1000;
-const TOP_H = 150, DIFF_H = 96, GAP = 18, PAD_L = 34, PAD_B = 18;
-const DIFF_RANGE = 12;
-/** Within ±3 dB the tone is about the same; beyond ±6 dB it differs a lot (the thresholds Expose uses). */
-const CLOSE_DB = 3, BIG_DB = 6;
-
-const REGIONS = [
-  { name: "Lows", lo: 20, hi: 120 },
-  { name: "Low mids", lo: 120, hi: 500 },
-  { name: "Mids", lo: 500, hi: 2000 },
-  { name: "High mids", lo: 2000, hi: 6000 },
-  { name: "Highs", lo: 6000, hi: 20000 },
-];
+const W = 1000, H = 260, PAD_L = 40, PAD_T = 8, PAD_B = 22;
+const RANGE_DB = 10;
+/** Within ±3 dB the tone is about the same (the threshold Expose uses). */
+const CLOSE_DB = 3;
 
 const xOf = (f: number) => PAD_L + ((Math.log10(f) - Math.log10(F_MIN)) / (Math.log10(F_MAX) - Math.log10(F_MIN))) * (W - PAD_L);
+const yOf = (db: number) => PAD_T + (1 - (Math.max(-RANGE_DB, Math.min(RANGE_DB, db)) + RANGE_DB) / (2 * RANGE_DB)) * (H - PAD_T - PAD_B);
 const freqLabel = (f: number) => (f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 0 : 1)}k` : `${Math.round(f)}`);
 
-function path(values: ArrayLike<number>, y: (v: number) => number) {
-  let d = "";
-  for (let i = 0; i < values.length; i++) d += `${i ? "L" : "M"}${xOf(SPECTRUM_FREQS[i]).toFixed(1)},${y(values[i]).toFixed(1)}`;
+/** Display smoothing: Gaussian over bands (about 2/3 octave), averaged as power so dips don't dominate. */
+const SMOOTH_SIGMA_BANDS = 2;
+export function smoothSpectrum(values: ArrayLike<number>): Float32Array {
+  const n = values.length;
+  const out = new Float32Array(n);
+  const reach = Math.ceil(SMOOTH_SIGMA_BANDS * 3);
+  for (let i = 0; i < n; i++) {
+    let sum = 0, wsum = 0;
+    for (let k = Math.max(0, i - reach); k <= Math.min(n - 1, i + reach); k++) {
+      const w = Math.exp(-((k - i) ** 2) / (2 * SMOOTH_SIGMA_BANDS ** 2));
+      sum += w * Math.pow(10, values[k] / 10);
+      wsum += w;
+    }
+    out[i] = 10 * Math.log10(sum / wsum);
+  }
+  return out;
+}
+
+/** A smooth curve through the band points (Catmull-Rom as cubic Béziers). */
+function path(values: ArrayLike<number>) {
+  const pts = Array.from({ length: values.length }, (_, i) => [xOf(SPECTRUM_FREQS[i]), yOf(values[i])] as const);
+  if (!pts.length) return "";
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
   return d;
 }
 
-function regionDiff(diff: Float32Array, lo: number, hi: number) {
-  let s = 0, n = 0;
-  SPECTRUM_FREQS.forEach((f, i) => { if (f >= lo && f < hi) { s += diff[i]; n++; } });
-  return n ? s / n : 0;
-}
-
 /**
- * Compare EQ: the average tonal balance of the version you hear against a
- * reference version, level-matched so only the tone counts.
+ * Compare EQ, like a mastering analyser: every version's average tonal balance
+ * as its own coloured curve, relative to a reference (the average of all
+ * versions, or one of them) drawn as the flat 0 dB line. Level-matched, so
+ * only the tone counts.
  */
 export default function CompareEQ({ tracks, activeTrackId, analyses, referenceId, onReferenceChange }: Props) {
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
-  const others = tracks.filter((t) => t.id !== activeTrackId);
-  const refId = others.some((t) => t.id === referenceId) ? referenceId : others[0]?.id ?? null;
-  const active = analyses[activeTrackId]?.spectrum;
-  const ref = refId ? analyses[refId]?.spectrum : undefined;
-  const activeLabel = tracks.find((t) => t.id === activeTrackId)?.label ?? "";
 
-  const diff = useMemo(() => (active && ref ? active.map((v, i) => v - ref[i]) : null), [active, ref]);
-  const [yMin, yMax] = useMemo(() => {
-    const vals = [...(active ?? []), ...(ref ?? [])].filter((v) => Number.isFinite(v));
-    if (!vals.length) return [-30, 10];
-    return [Math.floor(Math.max(-60, Math.min(...vals)) / 10) * 10, Math.ceil(Math.max(...vals) / 10) * 10];
-  }, [active, ref]);
-  const yTop = (v: number) => 6 + (1 - (v - yMin) / (yMax - yMin || 1)) * (TOP_H - 6);
-  const diffTop = TOP_H + GAP;
-  const yDiff = (v: number) => diffTop + (1 - (Math.max(-DIFF_RANGE, Math.min(DIFF_RANGE, v)) + DIFF_RANGE) / (2 * DIFF_RANGE)) * DIFF_H;
-  const H = diffTop + DIFF_H + PAD_B;
+  const smoothed = useMemo(() => {
+    const m = new Map<string, Float32Array>();
+    for (const t of tracks) {
+      const s = analyses[t.id]?.spectrum;
+      if (s) m.set(t.id, smoothSpectrum(s));
+    }
+    return m;
+  }, [tracks, analyses]);
 
-  if (others.length === 0) {
-    return <div className="compare-eq compare-eq--empty">Add a second version to compare their tone.</div>;
-  }
+  const refIsTrack = tracks.some((t) => t.id === referenceId);
+  const reference = useMemo(() => {
+    if (refIsTrack) return smoothed.get(referenceId) ?? null;
+    const all = [...smoothed.values()];
+    if (!all.length) return null;
+    return Float32Array.from(SPECTRUM_FREQS, (_, i) => all.reduce((a, s) => a + s[i], 0) / all.length);
+  }, [smoothed, referenceId, refIsTrack]);
+
+  const curves = tracks.map((t, i) => {
+    const s = smoothed.get(t.id);
+    return {
+      track: t,
+      color: trackColor(i),
+      values: s && reference ? s.map((v, k) => v - reference[k]) : null,
+    };
+  });
 
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -75,71 +99,75 @@ export default function CompareEQ({ tracks, activeTrackId, analyses, referenceId
     SPECTRUM_FREQS.forEach((f, i) => { if (Math.abs(xOf(f) - x) < Math.abs(xOf(SPECTRUM_FREQS[best]) - x)) best = i; });
     setHover(best);
   };
-  const ticks = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+  const toggle = (id: string) => setHidden((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const ticks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+  const gridDb = [-10, -6, -3, 0, 3, 6, 10];
+  // Draw the active version last, so it sits on top.
+  const drawOrder = [...curves].sort((a, b) => Number(a.track.id === activeTrackId) - Number(b.track.id === activeTrackId));
 
   return (
     <div className="compare-eq">
-      <div className="compare-eq__chart">
-        <div className="compare-eq__legend">
-          <span className="compare-eq__key compare-eq__key--active" /> <span className="compare-eq__name">{activeLabel}</span>
-          <span className="compare-eq__vs">vs</span>
-          <span className="compare-eq__key compare-eq__key--ref" />
-          <select
-            className="compare-eq__select"
-            value={refId ?? ""}
-            onChange={(e) => onReferenceChange(e.target.value)}
-            aria-label="Reference version"
-          >
-            {others.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+      <div className="compare-eq__legend">
+        <label className="compare-eq__ref">
+          <span>0 dB =</span>
+          <select value={refIsTrack ? referenceId : "average"} onChange={(e) => onReferenceChange(e.target.value)} aria-label="Reference for 0 dB">
+            <option value="average">Average of all versions</option>
+            {tracks.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </select>
-          {hover !== null && active && ref && diff && (
-            <span className="compare-eq__readout">
-              {freqLabel(SPECTRUM_FREQS[hover])} Hz · {diff[hover] >= 0 ? "+" : ""}{diff[hover].toFixed(1)} dB
-            </span>
-          )}
-        </div>
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          preserveAspectRatio="none"
-          className="compare-eq__svg"
-          onMouseMove={onMove}
-          onMouseLeave={() => setHover(null)}
-          role="img"
-          aria-label="Average tonal balance of both versions and their difference"
-        >
-          {/* Tone curves */}
-          {ticks.map((f) => <line key={f} x1={xOf(f)} x2={xOf(f)} y1={0} y2={diffTop + DIFF_H} className="compare-eq__grid" />)}
-          {active && <path d={path(active, yTop)} className="compare-eq__line compare-eq__line--active" />}
-          {ref && <path d={path(ref, yTop)} className="compare-eq__line compare-eq__line--ref" />}
-          <text x={4} y={12} className="compare-eq__axis">{yMax} dB</text>
-          <text x={4} y={TOP_H} className="compare-eq__axis">{yMin}</text>
-
-          {/* Difference, with the ±3 dB (close) and ±6 dB (big) bands */}
-          <rect x={PAD_L} width={W - PAD_L} y={yDiff(BIG_DB)} height={yDiff(-BIG_DB) - yDiff(BIG_DB)} className="compare-eq__band-big" />
-          <rect x={PAD_L} width={W - PAD_L} y={yDiff(CLOSE_DB)} height={yDiff(-CLOSE_DB) - yDiff(CLOSE_DB)} className="compare-eq__band-close" />
-          <line x1={PAD_L} x2={W} y1={yDiff(0)} y2={yDiff(0)} className="compare-eq__zero" />
-          {diff && <path d={path(diff, yDiff)} className="compare-eq__line compare-eq__line--diff" />}
-          <text x={4} y={yDiff(BIG_DB) + 4} className="compare-eq__axis">+6</text>
-          <text x={4} y={yDiff(-BIG_DB) + 4} className="compare-eq__axis">−6</text>
-
-          {ticks.map((f) => <text key={f} x={xOf(f)} y={H - 4} className="compare-eq__axis" textAnchor="middle">{freqLabel(f)}</text>)}
-          {hover !== null && <line x1={xOf(SPECTRUM_FREQS[hover])} x2={xOf(SPECTRUM_FREQS[hover])} y1={0} y2={diffTop + DIFF_H} className="compare-eq__cursor" />}
-        </svg>
-      </div>
-      <div className="compare-eq__regions">
-        {REGIONS.map((r) => {
-          const d = diff ? regionDiff(diff, r.lo, r.hi) : null;
-          const level = d === null ? "pending" : Math.abs(d) >= BIG_DB ? "big" : Math.abs(d) >= CLOSE_DB ? "some" : "close";
+        </label>
+        {curves.map(({ track, color, values }) => {
+          const off = hidden.has(track.id);
+          const v = hover !== null && values ? values[hover] : null;
           return (
-            <div key={r.name} className={`compare-eq__region compare-eq__region--${level}`}>
-              <span className="compare-eq__region-name">{r.name}</span>
-              <span className="compare-eq__region-value">{d === null ? "…" : `${d >= 0 ? "+" : ""}${d.toFixed(1)} dB`}</span>
-              <span className="compare-eq__region-word">
-                {d === null ? "" : level === "close" ? "about the same" : d > 0 ? "more" : "less"}
-              </span>
-            </div>
+            <button
+              key={track.id}
+              type="button"
+              className={`compare-eq__item${off ? " is-off" : ""}${track.id === activeTrackId ? " is-active" : ""}`}
+              onClick={() => toggle(track.id)}
+              aria-pressed={!off}
+              title={off ? "Show this curve" : "Hide this curve"}
+            >
+              <span className="compare-eq__swatch" style={{ background: color }} />
+              <span className="compare-eq__item-label">{track.label}</span>
+              {v !== null && !off && <span className="compare-eq__item-value">{v >= 0 ? "+" : ""}{v.toFixed(1)}</span>}
+              {off ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+            </button>
           );
         })}
+        {hover !== null && <div className="compare-eq__freq">{freqLabel(SPECTRUM_FREQS[hover])} Hz</div>}
+      </div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className="compare-eq__svg"
+        onMouseMove={onMove}
+        onMouseLeave={() => setHover(null)}
+        role="img"
+        aria-label="Average tonal balance of each version against the reference"
+      >
+        <rect x={PAD_L} width={W - PAD_L} y={yOf(CLOSE_DB)} height={yOf(-CLOSE_DB) - yOf(CLOSE_DB)} className="compare-eq__band-close" />
+        {gridDb.map((db) => <line key={db} x1={PAD_L} x2={W} y1={yOf(db)} y2={yOf(db)} className={db === 0 ? "compare-eq__zero" : "compare-eq__grid"} />)}
+        {ticks.map((f) => <line key={f} x1={xOf(f)} x2={xOf(f)} y1={PAD_T} y2={H - PAD_B} className="compare-eq__grid" />)}
+        {drawOrder.map(({ track, color, values }) => values && !hidden.has(track.id) && (
+          <path
+            key={track.id}
+            d={path(values)}
+            className={`compare-eq__line${track.id === activeTrackId ? " compare-eq__line--active" : ""}`}
+            style={{ stroke: color }}
+          />
+        ))}
+        {hover !== null && <line x1={xOf(SPECTRUM_FREQS[hover])} x2={xOf(SPECTRUM_FREQS[hover])} y1={PAD_T} y2={H - PAD_B} className="compare-eq__cursor" />}
+      </svg>
+      {/* Axis labels as HTML so they don't stretch with the chart. */}
+      <div className="compare-eq__yaxis" aria-hidden>
+        {[10, 0, -10].map((db) => <span key={db} style={{ top: `${(yOf(db) / H) * 100}%` }}>{db > 0 ? `+${db}` : db === 0 ? "0 dB" : db}</span>)}
+      </div>
+      <div className="compare-eq__xaxis" aria-hidden>
+        {ticks.map((f) => <span key={f} style={{ left: `${(xOf(f) / W) * 100}%` }}>{freqLabel(f)}</span>)}
       </div>
     </div>
   );

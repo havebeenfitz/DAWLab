@@ -102,7 +102,7 @@ test.describe("Compare versions", () => {
   });
 });
 
-test("Compare EQ shows the tone of the version you hear against another, by region", async ({ page }) => {
+test("Compare EQ draws each version as its own coloured curve, with a legend", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("dawlab.compareTutorialSeen", "1");
     if (!sessionStorage.getItem("eqSeeded")) {
@@ -116,17 +116,25 @@ test("Compare EQ shows the tone of the version you hear against another, by regi
   await page.getByRole("button", { name: "Compare EQ" }).click();
   const eq = page.locator(".compare-eq");
   await expect(eq).toBeVisible();
+  // One curve and one legend row per version; the version you hear is drawn bolder.
+  await expect(eq.locator(".compare-eq__line")).toHaveCount(2);
   await expect(eq.locator(".compare-eq__line--active")).toHaveCount(1);
-  await expect(eq.locator(".compare-eq__line--ref")).toHaveCount(1);
-  await expect(eq.locator(".compare-eq__line--diff")).toHaveCount(1);
-  await expect(eq.locator(".compare-eq__region")).toHaveCount(5);
-  await expect(eq.locator(".compare-eq__region--pending")).toHaveCount(0);
-  // The driven master has more top end than the clean mix.
-  const highs = eq.locator(".compare-eq__region", { hasText: "Highs" });
-  await expect(highs).toContainText("more");
-  // Switching versions flips the comparison.
-  await page.keyboard.press("ArrowDown");
-  await expect(highs).toContainText("less");
+  await expect(eq.locator(".compare-eq__item")).toHaveCount(2);
+  // Legend swatch colour matches the stats row swatch for the same version.
+  const legendColor = await eq.locator(".compare-eq__swatch").first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  const statsColor = await page.locator(".track-stats__swatch").first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(legendColor).toBe(statsColor);
+  // Hovering the highs: against the average, the clean mix has less top end.
+  const box = (await eq.locator(".compare-eq__svg").boundingBox())!;
+  const x10k = 40 + ((Math.log10(10000) - Math.log10(20)) / 3) * 960;
+  await page.mouse.move(box.x + (x10k / 1000) * box.width, box.y + box.height / 2);
+  const quiet = eq.locator(".compare-eq__item", { hasText: "quiet mix" });
+  await expect(quiet.locator(".compare-eq__item-value")).toContainText("-");
+  // The eye hides a curve.
+  await quiet.click();
+  await expect(eq.locator(".compare-eq__line")).toHaveCount(1);
+  await quiet.click();
+  await expect(eq.locator(".compare-eq__line")).toHaveCount(2);
   // Stays open next time.
   await page.reload();
   await expect(page.locator(".compare-eq")).toBeVisible();

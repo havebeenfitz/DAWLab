@@ -150,7 +150,7 @@ export default function CompareView({
     try { localStorage.setItem("dawlab.compareEqOpen", v ? "0" : "1"); } catch { /* not remembered */ }
     return !v;
   });
-  const [eqReferenceId, setEqReferenceId] = useState<string | null>(null);
+  const [eqReferenceId, setEqReferenceId] = useState("average");
   const [showTutorial, setShowTutorial] = useState(() => !tutorialSeen());
   const handleTrackAnalysis = useCallback((id: string, a: LoudnessAnalysis) => {
     setAnalyses((prev) => ({ ...prev, [id]: a }));

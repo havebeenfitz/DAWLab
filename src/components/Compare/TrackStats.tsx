@@ -3,6 +3,7 @@ import { Volume2, BarChart2, Radio, Activity } from "lucide-react";
 import type { LoudnessAnalysis } from "./utils/loudness";
 import type { TrackEntry } from "./MultiTrackView";
 import { trackFlex, TRACK_SPRING } from "./MultiTrackView";
+import { trackColor } from "./trackColors";
 
 interface Props {
   tracks: TrackEntry[];
@@ -107,6 +108,7 @@ export default function TrackStats({ tracks, activeTrackId, analyses, onSelect, 
               >
                 <div className="track-stats__header">
                   <span className={`track-stats__dot${active ? " track-stats__dot--on" : ""}`} />
+                  <span className="track-stats__swatch" style={{ background: trackColor(i) }} title="This version's colour in Compare EQ" />
                   <span className="track-stats__label">{t.label}</span>
                   {onDelete && tracks.length > 1 && (
                     <button
