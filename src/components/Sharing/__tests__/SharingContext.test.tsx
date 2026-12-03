@@ -30,7 +30,7 @@ async function renderProvider(routes: Record<string, InvokeHandler> = {}, initia
   mockInvoke({
     'hub-list-spaces': () => [album],
     'hub-take-pending-join': () => null,
-    'hub-default-join-dir': () => '/Users/me/Music',
+    'pick-folder': () => '/Users/me/Music',
     'hub-get-settings': () => ({ hubUrl: 'https://hub.test', hasKey: true }),
     'hub-space-details': () => spaceDetails(album),
     'hub-list-invites': () => [],
@@ -199,6 +199,8 @@ describe('SharingProvider', () => {
       });
       await act(async () => { ctx.join('DAWL-7KQ4-MX2P-9TRB'); await flush(); });
       await screen.findByText('Shared by Ann · 1 project · 2 people');
+      fireEvent.click(screen.getByRole('button', { name: /Choose…/ }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled());
       fireEvent.click(screen.getByRole('button', { name: 'Join' }));
       await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/));
       expect(sessionStorage.getItem('dawlab-current-folder')).toBe('joined-1');

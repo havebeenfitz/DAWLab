@@ -24,6 +24,19 @@ test.describe("Where a shared folder's projects go on this Mac", () => {
     await expect.poll(() => page.evaluate(() => (window as any).rootCalls)).toEqual([["share", "f1", "/Users/max/Music/Album"]]);
   });
 
+  test("a folder with no projects yet: nothing is suggested, Share waits until you pick a folder", async ({ page }) => {
+    await page.goto("/?view=share-new&root=none&pick=/Users/max/Music/Chigura");
+    const where = page.getByRole("region", { name: "Where projects go on this Mac" });
+    const folder = where.getByLabel("Folder for projects others add");
+    await expect(folder).toHaveValue("");
+    await expect(folder).toHaveAttribute("placeholder", "Choose a folder");
+    await expect(page.getByRole("button", { name: "Share folder" })).toBeDisabled();
+    await where.getByRole("button", { name: "Choose…" }).click();
+    await expect(folder).toHaveValue("~/Music/Chigura");
+    await page.getByRole("button", { name: "Share folder" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).rootCalls)).toEqual([["share", "f1", "/Users/max/Music/Chigura"]]);
+  });
+
   test("a folder shared before: suggests the folder your projects are in, and moves what DAWLab downloaded", async ({ page }) => {
     await page.goto("/?view=share&as=owner&root=legacy");
     const where = page.getByRole("region", { name: "Where projects go on this Mac" });

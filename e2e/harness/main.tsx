@@ -49,6 +49,8 @@ const picks = (params.get("pick") ?? "").split(",").filter(Boolean);
 function rootInvoke(channel: string, args: unknown[], notShared: boolean): unknown {
   if (channel === "hub-root-info") {
     if (notShared) {
+      // ?root=none: a folder with no projects yet, so there is nothing to suggest.
+      if (params.get("root") === "none") return { root: "", sure: false, reason: "none", current: null, chosen: false, warning: null, laidOut: [] };
       return { root: "/Users/max/Music/Logic", sure: false, reason: "mixed", current: null, chosen: false, warning: null, laidOut: [] };
     }
     return { root: "/Users/max/Music/Logic/Album", sure: true, current: rootState.current, chosen: rootState.chosen, warning: null, laidOut: rootState.laidOut };

@@ -144,7 +144,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
       ) : (
         <>
           <button type="button" className="ui-btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="ui-btn ui-btn-primary" onClick={startSharing} disabled={busy || !server?.hubUrl}>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={startSharing} disabled={busy || !server?.hubUrl || (!!rootInfo && !root)}>
             {busy ? 'Sharing…' : 'Share folder'}
           </button>
         </>

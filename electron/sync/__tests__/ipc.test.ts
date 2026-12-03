@@ -56,7 +56,7 @@ describe('sharing IPC', () => {
       'hub-get-settings', 'hub-save-settings', 'hub-test-connection', 'hub-get-remote', 'hub-unlink-project', 'hub-share-project',
       'hub-sync-project', 'hub-open-shared', 'hub-list-spaces', 'hub-get-space', 'hub-get-project-space', 'hub-space-details',
       'hub-share-folder', 'hub-sync-space', 'hub-pause-sync', 'hub-sync-all', 'hub-project-saved', 'hub-project-share-context',
-      'hub-make-folder-for-project', 'hub-default-join-dir', 'hub-preview-invite', 'hub-join-space', 'hub-list-invites',
+      'hub-make-folder-for-project', 'hub-preview-invite', 'hub-join-space', 'hub-list-invites',
       'hub-create-invite', 'hub-revoke-invite', 'hub-change-role', 'hub-remove-member', 'hub-leave-space', 'hub-stop-sharing',
     ]) expect(handlers.has(ch), ch).toBe(true)
     expect(m.autoSync.startAutoSync).toHaveBeenCalledTimes(1)
@@ -167,7 +167,6 @@ describe('sharing IPC', () => {
     expect(await call('hub-stop-sharing', 'f1')).toBe(true)
     await call('hub-project-saved', 'Snow')
     expect(m.autoSync.requestProjectSync).toHaveBeenCalledWith('Snow')
-    expect(await call('hub-default-join-dir')).toMatch(/Music[\\/]DAWLab$/)
   })
 
   it('reports what a manual folder sync did, and why it failed', async () => {

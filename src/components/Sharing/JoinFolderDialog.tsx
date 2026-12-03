@@ -29,7 +29,6 @@ export function JoinFolderDialog({ prefill, onClose, onJoined }: Props) {
   useEffect(() => {
     if (!open) return;
     setInput(prefill ?? ''); setPreview(null); setError(''); setProgress('');
-    window.ipcRenderer.invoke('hub-default-join-dir').then((d: string) => setDir(d || '')).catch(() => {});
   }, [open, prefill]);
 
   useEffect(() => {

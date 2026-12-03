@@ -2,7 +2,6 @@ import { hubFetch } from './hub-fetch'
 import type { TransferProgress } from '../../shared/transfer-progress'
 import type { AssignableRole } from '../../shared/hub-protocol'
 import os from 'os'
-import path from 'path'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { getUsername } from '../dawvcs/core/constants'
 import { getUserConfigManager } from '../dawvcs/core/config'
@@ -141,7 +140,6 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
     return { folderId: folder.id, folderName: folder.name }
   })
   ipcMain.handle('hub-home', () => os.homedir())
-  ipcMain.handle('hub-default-join-dir', () => path.join(os.homedir(), 'Music', 'DAWLab'))
   ipcMain.handle('hub-preview-invite', (_ev, input: string) => previewInvite(input))
   ipcMain.handle('hub-join-space', async (ev, input: string, parentDir: string) => {
     const r = await joinSpace(input, parentDir, progress(ev, 'join'))

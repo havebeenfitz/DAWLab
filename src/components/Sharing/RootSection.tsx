@@ -45,7 +45,7 @@ export function RootPicker({ folderId, info, root, onChange, busy }: {
     <section className="share-section" aria-label="Where projects go on this Mac">
       <div className="ui-label">On this Mac, projects others add go to</div>
       <div className="ui-input-row">
-        <input className="ui-input ui-mono" aria-label="Folder for projects others add" value={short(root)} readOnly onClick={pick} disabled={busy} />
+        <input className="ui-input ui-mono" aria-label="Folder for projects others add" value={root ? short(root) : ''} placeholder="Choose a folder" readOnly onClick={pick} disabled={busy} />
         <button type="button" className="ui-btn" onClick={pick} disabled={busy}><FolderOpen size={14} /> Choose…</button>
       </div>
       <p className={problem ? 'ui-hint ui-status-error' : 'ui-hint'} role={problem ? 'alert' : undefined}>

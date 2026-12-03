@@ -145,7 +145,7 @@ describe('where projects others add go on your Mac', () => {
       manager.moveProject(projectId(name), album.id)
     }
     expect(spaceRootInfo(album.id)).toMatchObject({ root: path.join(workDir(), 'ask', 'logic'), sure: false, reason: 'mixed' })
-    expect(spaceRootInfo(empty.id)).toMatchObject({ root: path.join(MOCK_HOME, 'Music', 'DAWLab', 'Sketches'), sure: false, reason: 'none' })
+    expect(spaceRootInfo(empty.id)).toMatchObject({ root: '', sure: false, reason: 'none' })
 
     // What you pick is used.
     const picked = path.join(workDir(), 'ask', 'picked')
@@ -155,15 +155,14 @@ describe('where projects others add go on your Mac', () => {
     expect(getProjectPath('c')).toBe(path.join(workDir(), 'ask', 'elsewhere', 'c'))
   })
 
-  it('two shared folders with the same name never share a folder', async () => {
-    setUsername('twins-max')
+  it('there is no folder for the whole app: an empty folder isn’t shared until you pick where its projects go', async () => {
+    setUsername('empty-max')
     saveHubSettings({ hubUrl, hubKey: KEY })
-    const manager = getUserConfigManager('twins-max')
-    const one = manager.createFolder('Demos', null)
-    await shareFolder(one.id)
-    const two = manager.createFolder('Demos', null)
-    expect(getLocalSpace(one.id)!.localRoot).toBe(path.join(MOCK_HOME, 'Music', 'DAWLab', 'Demos'))
-    expect(spaceRootInfo(two.id).root).toBe(path.join(MOCK_HOME, 'Music', 'DAWLab', 'Demos (2)'))
+    const empty = getUserConfigManager('empty-max').createFolder('Demos', null)
+    expect(spaceRootInfo(empty.id)).toMatchObject({ root: '', sure: false, reason: 'none', warning: null })
+    await expect(shareFolder(empty.id)).rejects.toThrow('Pick a folder.')
+    expect(getLocalSpace(empty.id)).toBeNull()
+    expect(fs.existsSync(path.join(MOCK_HOME, 'Music', 'DAWLab'))).toBe(false)
   })
 
   it('two Library folders with projects in one folder: the second is asked, never given the same one', async () => {

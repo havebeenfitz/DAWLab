@@ -19,16 +19,21 @@ const preview: InvitePreview = {
   expiresAt: '2026-12-31T00:00:00Z',
 };
 
-async function renderJoin(prefill: string | null = '', routes: Record<string, InvokeHandler> = {}) {
+/** Opens the dialog; unless `pick` is false, the folder is then chosen with Choose… (there is no default). */
+async function renderJoin(prefill: string | null = '', routes: Record<string, InvokeHandler> = {}, pick = true) {
   const onClose = vi.fn();
   const onJoined = vi.fn();
   mockInvoke({
-    'hub-default-join-dir': () => '/Users/me/Music/DAWLab',
+    'pick-folder': () => '/Users/me/Music/Chigura',
     'hub-preview-invite': () => preview,
     ...routes,
   });
   const utils = render(<JoinFolderDialog prefill={prefill} onClose={onClose} onJoined={onJoined} />);
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  if (pick && prefill !== null) {
+    fireEvent.click(screen.getByRole('button', { name: /Choose…/ }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  }
   return { onClose, onJoined, ...utils };
 }
 
@@ -40,7 +45,7 @@ describe('JoinFolderDialog', () => {
   it('is closed when prefill is null', async () => {
     await renderJoin(null);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(invokeCalls('hub-default-join-dir')).toHaveLength(0);
+    expect(invokeCalls('pick-folder')).toHaveLength(0);
   });
 
   it('opens with an empty field and focuses it', async () => {
@@ -51,14 +56,10 @@ describe('JoinFolderDialog', () => {
     expect(invokeCalls('hub-preview-invite')).toHaveLength(0);
   });
 
-  it('fills in the default folder from the main process', async () => {
-    await renderJoin('');
-    expect(screen.getByLabelText('Save projects in')).toHaveValue('/Users/me/Music/DAWLab');
-  });
-
-  it('keeps the folder empty when there is no default', async () => {
-    await renderJoin('', { 'hub-default-join-dir': () => { throw new Error('no'); } });
+  it('starts with no folder: there is no folder for the whole app, you pick one', async () => {
+    await renderJoin('', {}, false);
     expect(screen.getByLabelText('Save projects in')).toHaveValue('');
+    expect(invokeCalls('pick-folder')).toHaveLength(0);
   });
 
   it('prefills the field and previews the invite right away', async () => {
@@ -131,7 +132,7 @@ describe('JoinFolderDialog', () => {
   });
 
   it('keeps Join disabled until there is a preview and a folder', async () => {
-    await renderJoin('', { 'hub-default-join-dir': () => '' });
+    await renderJoin('', {}, false);
     expect(joinButton()).toBeDisabled();
     type(CODE);
     await screen.findByText('Album');
@@ -144,14 +145,15 @@ describe('JoinFolderDialog', () => {
   });
 
   it('Choose… keeps the folder when the picker is cancelled', async () => {
-    await renderJoin('', { 'pick-folder': () => null });
+    await renderJoin('');
+    mockInvoke({ 'pick-folder': () => null, 'hub-preview-invite': () => preview });
     fireEvent.click(screen.getByRole('button', { name: /Choose…/ }));
     await waitFor(() => expect(invokeCalls('pick-folder')).toHaveLength(1));
-    expect(screen.getByLabelText('Save projects in')).toHaveValue('/Users/me/Music/DAWLab');
+    expect(screen.getByLabelText('Save projects in')).toHaveValue('/Users/me/Music/Chigura');
   });
 
   it('clicking the folder field opens the picker too', async () => {
-    await renderJoin('', { 'pick-folder': () => '/tmp/x' });
+    await renderJoin('', { 'pick-folder': () => '/tmp/x' }, false);
     fireEvent.click(screen.getByLabelText('Save projects in'));
     await waitFor(() => expect(screen.getByLabelText('Save projects in')).toHaveValue('/tmp/x'));
   });
@@ -164,7 +166,7 @@ describe('JoinFolderDialog', () => {
     await screen.findByText('Album');
     fireEvent.click(joinButton());
     await waitFor(() => expect(onJoined).toHaveBeenCalledWith('lib-folder-9'));
-    expect(invokeCalls('hub-join-space')).toEqual([[CODE, '/Users/me/Music/DAWLab']]);
+    expect(invokeCalls('hub-join-space')).toEqual([[CODE, '/Users/me/Music/Chigura']]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -216,7 +218,7 @@ describe('JoinFolderDialog', () => {
 
     fireEvent.click(joinButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(invokeCalls('hub-open-shared')).toEqual([[LEGACY, '/Users/me/Music/DAWLab']]);
+    expect(invokeCalls('hub-open-shared')).toEqual([[LEGACY, '/Users/me/Music/Chigura']]);
     expect(invokeCalls('hub-preview-invite')).toHaveLength(0);
     expect(invokeCalls('hub-join-space')).toHaveLength(0);
     expect(onJoined).not.toHaveBeenCalled();
@@ -251,7 +253,7 @@ describe('JoinFolderDialog', () => {
 
 /** renderJoin for fake timers: flushes promises without waiting on a real timer. */
 async function renderJoinFake(prefill: string) {
-  mockInvoke({ 'hub-default-join-dir': () => '/d', 'hub-preview-invite': () => preview });
+  mockInvoke({ 'hub-preview-invite': () => preview });
   render(<JoinFolderDialog prefill={prefill} onClose={vi.fn()} onJoined={vi.fn()} />);
   await act(async () => { await Promise.resolve(); });
 }
@@ -279,7 +281,6 @@ describe('JoinFolderDialog: editing during a pending check', () => {
     let resolvePreview: (p: InvitePreview) => void = () => {};
     const onJoined = vi.fn();
     mockInvoke({
-      'hub-default-join-dir': () => '/d',
       'hub-preview-invite': () => new Promise<InvitePreview>((r) => { resolvePreview = r; }),
       'hub-join-space': () => ({ folderId: 'f', addedProjects: [], failed: [] }),
     });
@@ -296,7 +297,7 @@ describe('JoinFolderDialog: editing during a pending check', () => {
     const already = { ...preview, alreadyIn: { folderId: 'lib-folder-1', role: 'edit' as const } };
 
     it('says so, asks for no folder, and offers Sync now', async () => {
-      await renderJoin(CODE, { 'hub-preview-invite': () => already });
+      await renderJoin(CODE, { 'hub-preview-invite': () => already }, false);
       expect(await screen.findByText('You\'re already in “Album”')).toBeInTheDocument();
       expect(screen.queryByLabelText('Save projects in')).not.toBeInTheDocument();
       expect(screen.queryByText(/You join as/)).not.toBeInTheDocument();
@@ -306,9 +307,8 @@ describe('JoinFolderDialog: editing during a pending check', () => {
     it('syncs the folder it already has and goes there', async () => {
       const { onJoined } = await renderJoin(CODE, {
         'hub-preview-invite': () => already,
-        'hub-default-join-dir': () => { throw new Error('no default'); },
         'hub-join-space': () => ({ folderId: 'lib-folder-1', addedProjects: [], failed: [] }),
-      });
+      }, false);
       fireEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
       await waitFor(() => expect(onJoined).toHaveBeenCalledWith('lib-folder-1'));
       expect(invokeCalls('hub-join-space')).toEqual([[CODE, '']]);

@@ -203,12 +203,12 @@ export async function shareFolder(folderId: string, onProgress: SyncProgress = (
 
   const folder = folderManager().getFolders().find((f) => f.id === folderId)
   if (!folder) throw new Error('This folder no longer exists.')
+  const { hubUrl, hubKey } = getHubSettings()
+  if (!hubUrl) throw new Error('Connect a DAWLab server first: Settings → DAWLab server.')
   const picked = root ?? spaceRootInfo(folderId).root
   const problem = rootProblem(picked, otherRoots(folderId))
   if (problem) throw new Error(problem)
   const localRoot = path.resolve(picked)
-  const { hubUrl, hubKey } = getHubSettings()
-  if (!hubUrl) throw new Error('Connect a DAWLab server first: Settings → DAWLab server.')
 
   onProgress('Creating the shared folder...')
   const res = await hubFetch(`${hubUrl}/api/spaces`, {
@@ -1152,9 +1152,8 @@ function memberName(): string {
   }
 }
 
-function defaultRoot(spaceName: string) {
-  return path.join(os.homedir(), 'Music', 'DAWLab', safeFolderName(spaceName))
-}
+/** Where DAWLab before 1.10.2 put a shared folder's projects on the sharer's Mac. There is no such folder any more: you pick. */
+const legacyRootParent = () => path.join(os.homedir(), 'Music', 'DAWLab')
 
 /**
  * The root was picked by someone, not by DAWLab: chosen (or kept) in the Share
@@ -1163,7 +1162,7 @@ function defaultRoot(spaceName: string) {
  */
 function rootSettled(space: LocalSpace): boolean {
   if (space.rootChosen) return true
-  return space.role !== 'owner' && path.dirname(path.resolve(space.localRoot)) !== path.dirname(defaultRoot('x'))
+  return space.role !== 'owner' && path.dirname(path.resolve(space.localRoot)) !== legacyRootParent()
 }
 
 // ------------------------------------------------------------- root
@@ -1202,8 +1201,8 @@ export interface SpaceRootInfo extends RootSuggestion {
 /** Where a Library folder's projects go on this Mac, and what DAWLab suggests (see space-root.ts). */
 export function spaceRootInfo(folderId: string, space: LocalSpace | null = getLocalSpace(folderId)): SpaceRootInfo {
   const others = otherRoots(folderId)
-  const name = space?.name ?? folderManager().getFolders().find((f) => f.id === folderId)?.name ?? 'Shared folder'
-  const fallback = space ? path.resolve(space.localRoot) : freeRoot(defaultRoot(name), others)
+  // Not shared yet and no folder of your projects to go by: nothing is suggested, you pick one.
+  const fallback = space ? path.resolve(space.localRoot) : ''
   const suggestion = suggestRoot(ownProjectPaths(folderId, space), fallback, others)
   const registry = loadRegistry()
   const current = space ? path.resolve(space.localRoot) : null
@@ -1214,7 +1213,7 @@ export function spaceRootInfo(folderId: string, space: LocalSpace | null = getLo
       return e && !e.own_folder && !isPreviewFolder(n) && typeof e.path === 'string' && e.path !== 'NA' && e.path !== '/' && fs.existsSync(e.path)
     })
     .map((n) => ({ project: n, folder: path.dirname(path.resolve(String(registry[n].path))) }))
-  return { ...suggestion, current, chosen: !!space && rootSettled(space), warning: rootWarning(suggestion.root), laidOut }
+  return { ...suggestion, current, chosen: !!space && rootSettled(space), warning: suggestion.root ? rootWarning(suggestion.root) : null, laidOut }
 }
 
 /**
