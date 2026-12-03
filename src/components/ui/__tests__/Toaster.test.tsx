@@ -78,6 +78,17 @@ describe('Toaster', () => {
     expect(screen.queryByText('N1')).not.toBeInTheDocument();
   });
 
+  it('runs a notice’s button and closes the notice', () => {
+    const run = vi.fn();
+    render(<Toaster />);
+    act(() => { notify.ask('Put new projects there?', 'Why', [{ label: 'Use that folder', run, primary: true }, { label: 'Keep as it is', run: () => {} }]); });
+    const button = screen.getByRole('button', { name: 'Use that folder' });
+    expect(button).toHaveClass('ui-btn-primary');
+    fireEvent.click(button);
+    expect(run).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Put new projects there?')).not.toBeInTheDocument();
+  });
+
   it('stops listening after unmount', () => {
     const { unmount } = render(<Toaster />);
     unmount();

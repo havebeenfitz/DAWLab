@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { hub, describeSync, loadHome, onJoinLink, onSyncStatus, onParallelPlacement, renameMessages, type SharedFolder, type SyncStatus } from './hub';
+import { hub, describeSync, loadHome, onJoinLink, onSyncStatus, onParallelPlacement, renameMessages, errorText, type SharedFolder, type SyncMessage, type SyncStatus } from './hub';
 import { describePlacement } from '../../../shared/forks';
 import { ShareFolderDialog } from './ShareFolderDialog';
 import { JoinFolderDialog } from './JoinFolderDialog';
 import { ShareProjectDialog } from './ShareProjectDialog';
+import { describeChange } from './RootSection';
 import { notify } from '@/lib/notify';
 
 interface SharingContextValue {
@@ -57,6 +58,38 @@ export function SharingProvider({ children }: { children: ReactNode }) {
     setShareTarget({ folderId, folderName });
   }, []);
 
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
+
+  /** A notice that needs a choice stays, with buttons that make it. */
+  const askAbout = useCallback((folderId: string, m: SyncMessage) => {
+    const openSettings = () => setShareTarget({ folderId, folderName: foldersRef.current[folderId]?.name ?? 'Shared folder' });
+    if (m.ask?.kind === 'useFolder') {
+      const root = m.ask.root;
+      notify.ask(m.title, m.body, [
+        {
+          label: 'Use that folder',
+          primary: true,
+          run: async () => {
+            try {
+              notify.success('Done', describeChange(await hub.setRoot(folderId, root, false)));
+            } catch (err) {
+              notify.error('Couldn’t change the folder', errorText(err));
+            }
+          },
+        },
+        {
+          label: 'Keep as it is',
+          run: async () => {
+            try { await hub.keepRoot(folderId); } catch (err) { notify.error('Couldn’t save that', errorText(err)); }
+          },
+        },
+      ]);
+    } else {
+      notify.ask(m.title, m.body, [{ label: 'Choose a folder', primary: true, run: openSettings }]);
+    }
+  }, []);
+
   useEffect(() => onSyncStatus((s) => {
     setStatus((prev) => ({ ...prev, [s.folderId]: s }));
     if (s.state === 'syncing') return;
@@ -66,7 +99,10 @@ export function SharingProvider({ children }: { children: ReactNode }) {
     const removed = s.result?.removedProjects ?? [];
     const renamed = (s.result?.renamedProjects?.length ?? 0) + (s.result?.renamedFolders?.length ?? 0) + (s.result?.restoredProjects?.length ?? 0);
     if (added.length || pulled || removed.length || renamed) announceLibraryChange();
-    for (const m of renameMessages(s.result ?? {}, waitingAnnounced.current)) notify.info(m.title, m.body);
+    for (const m of renameMessages(s.result ?? {}, waitingAnnounced.current)) {
+      if (m.ask) askAbout(s.folderId, m);
+      else notify.info(m.title, m.body);
+    }
     for (const name of removed) {
       notify.info(`“${name}” was deleted from the server`, 'The folder’s owner or an admin deleted it for everyone. Your copy stays here, outside the shared folder.');
     }
@@ -77,7 +113,7 @@ export function SharingProvider({ children }: { children: ReactNode }) {
       ].filter(Boolean);
       notify.info('Shared folder updated', parts.join(', '));
     }
-  }), [refresh]);
+  }), [refresh, askAbout]);
 
   // A save of yours went into a parallel alternative: say where and why, every time.
   useEffect(() => onParallelPlacement(({ projectName, moves }) => {

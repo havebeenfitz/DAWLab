@@ -20,6 +20,20 @@ export function Toaster() {
             <div className="ui-toast-text">
               <strong>{n.title}</strong>
               {n.detail && <span>{n.detail}</span>}
+              {n.actions?.length ? (
+                <div className="ui-toast-actions">
+                  {n.actions.map((a) => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      className={a.primary ? 'ui-btn ui-btn-primary' : 'ui-btn'}
+                      onClick={() => { dismissNotice(n.id); void a.run(); }}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <button type="button" className="ui-icon-btn" onClick={() => dismissNotice(n.id)} aria-label="Dismiss">
               <X size={14} />

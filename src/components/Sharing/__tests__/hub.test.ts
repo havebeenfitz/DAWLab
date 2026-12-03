@@ -222,13 +222,14 @@ describe('renameMessages', () => {
     const missing = { rootMissing: '/Users/old/Music/Album' };
     // Another user's home folder (a Mac set up again) is shown as it is.
     expect(renameMessages(missing, seen).map((m) => m.body)).toEqual([
-      '/Users/old/Music/Album isn’t on this Mac anymore. Pick another folder in the shared folder’s Share settings.',
+      '/Users/old/Music/Album isn’t on this Mac anymore. Choose a folder for projects others add.',
     ]);
     expect(renameMessages(missing, seen)).toEqual([]);
     const suggested = { rootSuggested: '/Users/max/Music/Logic/Album' };
     expect(renameMessages(suggested, seen)).toEqual([{
-      title: 'New projects could go next to yours',
-      body: 'Your projects are in ~/Music/Logic/Album. Open the shared folder’s Share settings to put new ones there too.',
+      title: 'Put new projects in ~/Music/Logic/Album?',
+      body: 'Your projects in this shared folder are there. Projects others add go to another folder on this Mac now.',
+      ask: { kind: 'useFolder', root: '/Users/max/Music/Logic/Album' },
     }]);
     expect(renameMessages(suggested, seen)).toEqual([]);
     expect(shortPath('/Users/Shared/Album')).toBe('/Users/Shared/Album');

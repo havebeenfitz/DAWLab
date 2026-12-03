@@ -87,6 +87,22 @@ describe('notify', () => {
     expect(current()).toHaveLength(0);
   });
 
+  it('keeps a long notice up long enough to read, at most 15 s', () => {
+    notify.info('New projects could go next to yours', 'Your projects are in ~/Music/Logic/Chigura. Choose where new ones go.');
+    expect(current()[0].timeout).toBeGreaterThan(6000);
+    notify.info('x'.repeat(1000));
+    expect(current()[1].timeout).toBe(15000);
+  });
+
+  it('a question stays until it is answered, and newer notices don’t push it out', () => {
+    notify.ask('Put new projects there?', 'Why', [{ label: 'Yes', run: () => {} }]);
+    for (let i = 0; i < 6; i++) notify.info(`n${i}`);
+    expect(current()).toHaveLength(4);
+    expect(current()[0]).toMatchObject({ title: 'Put new projects there?', timeout: 0 });
+    vi.advanceTimersByTime(60000);
+    expect(current().map((n) => n.title)).toEqual(['Put new projects there?']);
+  });
+
   it('error keeps a string detail as is', () => {
     notify.error('Could not share', 'Server is offline');
     expect(current()[0]).toMatchObject({ kind: 'error', detail: 'Server is offline' });

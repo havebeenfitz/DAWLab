@@ -117,8 +117,15 @@ export function shortPath(p: string, home = homeDir): string {
  * The toasts for what a sync renamed or couldn't find. What waits (a rename for
  * its DAW, a missing folder, a project for its drive) is told once per `seen` set.
  */
-export function renameMessages(r: RenameNotices, seen: Set<string>): Array<{ title: string; body: string }> {
-  const out: Array<{ title: string; body: string }> = []
+export interface SyncMessage {
+  title: string
+  body: string
+  /** A notice that needs a choice: it stays, with buttons. */
+  ask?: { kind: 'useFolder'; root: string } | { kind: 'pickFolder' }
+}
+
+export function renameMessages(r: RenameNotices, seen: Set<string>): SyncMessage[] {
+  const out: SyncMessage[] = []
   for (const p of r.renamedProjects ?? []) {
     seen.delete(`${p.from}\u0000${p.to}`)
     const body = p.folderKept
@@ -169,14 +176,16 @@ export function renameMessages(r: RenameNotices, seen: Set<string>): Array<{ tit
     seen.add(`root\u0000missing\u0000${r.rootMissing}`)
     out.push({
       title: 'New projects have nowhere to go',
-      body: `${shortPath(r.rootMissing)} isn’t on this Mac anymore. Pick another folder in the shared folder’s Share settings.`,
+      body: `${shortPath(r.rootMissing)} isn’t on this Mac anymore. Choose a folder for projects others add.`,
+      ask: { kind: 'pickFolder' },
     })
   }
   if (r.rootSuggested && !seen.has(`root\u0000suggested\u0000${r.rootSuggested}`)) {
     seen.add(`root\u0000suggested\u0000${r.rootSuggested}`)
     out.push({
-      title: 'New projects could go next to yours',
-      body: `Your projects are in ${shortPath(r.rootSuggested)}. Open the shared folder’s Share settings to put new ones there too.`,
+      title: `Put new projects in ${shortPath(r.rootSuggested)}?`,
+      body: 'Your projects in this shared folder are there. Projects others add go to another folder on this Mac now.',
+      ask: { kind: 'useFolder', root: r.rootSuggested },
     })
   }
   for (const name of r.offlineProjects ?? []) {

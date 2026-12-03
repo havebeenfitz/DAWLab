@@ -31,5 +31,6 @@
 .ui-toast-error .ui-toast-icon { color: var(--color-error); }
 .ui-toast-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .ui-toast-text span { color: var(--text-secondary); }
+.ui-toast-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ui-toast .ui-icon-btn { width: 24px; height: 24px; }
 @media (prefers-reduced-motion: reduce) { .ui-toast { animation: none; } }
