@@ -23,6 +23,9 @@ const hub = createHub({
 const server = http.createServer(hub)
 server.requestTimeout = 0 // large uploads over slow links; headersTimeout still drops stalled requests
 server.headersTimeout = 30_000
+// A connection with nothing moving for 2 minutes is dropped: an upload trickling in can't hold the hub forever.
+// Change streams stay open, their heartbeat comes every 50 seconds.
+server.timeout = 120_000
 server.listen(port, () => console.log(`[hub] DAWLab Hub on :${port} (storage: ${storage.kind})`))
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

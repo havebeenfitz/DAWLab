@@ -1,3 +1,4 @@
+import { openWebLink } from "./web-link";
 import {
   app,
   BrowserWindow,
@@ -235,6 +236,10 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       devTools: !app.isPackaged,
+      // Electron's defaults today, set here so a change of defaults can't loosen them.
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -248,12 +253,12 @@ function createWindow() {
     const appOrigin = VITE_DEV_SERVER_URL || `file://`;
     if (!url.startsWith(appOrigin) && !url.startsWith("file://")) {
       event.preventDefault();
-      shell.openExternal(url);
+      openWebLink(url);
     }
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openWebLink(url);
     return { action: "deny" };
   });
 
@@ -1441,9 +1446,8 @@ ipcMain.handle(
 
 // Open external URL in system browser
 ipcMain.handle("open-external-url", async (_ev, url: string) => {
-  console.log("[main.ts] Opening external URL:", url);
-  await shell.openExternal(url);
-  return { success: true };
+  const opened = await openWebLink(url);
+  return { success: opened };
 });
 
 // Get local CAS storage usage

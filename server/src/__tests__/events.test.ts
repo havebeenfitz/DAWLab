@@ -8,6 +8,9 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { createHub } from '../app.ts'
+
+// These tests stand in for different callers by X-Forwarded-For, as a trusted proxy would set it.
+process.env.CLIENT_IP_HEADER = 'x-forwarded-for'
 import { FsStorage } from '../storage.ts'
 import type { JoinResponse } from '../../../shared/hub-protocol.ts'
 

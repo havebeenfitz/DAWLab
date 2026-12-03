@@ -926,15 +926,27 @@ export async function countIncomingVersions(projectName: string): Promise<number
  * `dawlab://join?...` link, or a bare `DAWL-XXXX-XXXX-XXXX`, which uses the
  * server from Settings.
  */
+/**
+ * A server address that came with an invite (not typed in Settings) has to be
+ * https: over plain http anyone on the network could read and change what is
+ * synced. Only this Mac itself (a hub run locally) may use http.
+ */
+function invitedHub(hubUrl: string): string {
+  const url = new URL(normalizeHubUrl(hubUrl))
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !local) throw new Error('This invite points to a server without https, so it isn’t safe to join. Ask for an invite to an https:// server.')
+  return normalizeHubUrl(hubUrl)
+}
+
 export function parseInvite(input: string): { hubUrl: string; code: string } {
   const text = String(input || '').trim()
   if (text.toLowerCase().startsWith('dawlab://')) {
     const { hubUrl, code } = parseJoinLink(text)
-    return { hubUrl: normalizeHubUrl(hubUrl), code }
+    return { hubUrl: invitedHub(hubUrl), code }
   }
   const parsed = parseFullInvite(text)
   if (!parsed) throw new Error('That is not a DAWLab invite. Copy the whole invite code you were sent, starting with DAWL-.')
-  if (parsed.hubUrl) return { hubUrl: normalizeHubUrl(parsed.hubUrl), code: parsed.code }
+  if (parsed.hubUrl) return { hubUrl: invitedHub(parsed.hubUrl), code: parsed.code }
   const { hubUrl } = getHubSettings()
   if (!hubUrl) throw new Error('This invite code is incomplete. Ask for the invite again and copy the whole code.')
   return { hubUrl, code: parsed.code }

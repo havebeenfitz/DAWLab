@@ -40,10 +40,22 @@ export function requestToken(req: http.IncomingMessage): string {
   return token
 }
 
-/** Render and most hosts put the caller first in X-Forwarded-For. */
-export function clientIp(req: http.IncomingMessage): string {
-  const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()
-  return fwd || req.socket.remoteAddress || 'unknown'
+/**
+ * Who is calling, for the failure limits. A header the caller sends is never
+ * trusted unless CLIENT_IP_HEADER names one that the proxy in front of the hub
+ * sets itself (on Render: cf-connecting-ip, which Cloudflare overwrites).
+ * X-Forwarded-For isn't trusted by default: a caller can prepend any address
+ * to it and so never be limited. With several values, the last one counts:
+ * it was added by the proxy nearest to the hub.
+ */
+export function clientIp(req: http.IncomingMessage, header = process.env.CLIENT_IP_HEADER): string {
+  const name = header?.trim().toLowerCase()
+  if (name) {
+    const raw = req.headers[name]
+    const value = String(Array.isArray(raw) ? raw.at(-1) : raw ?? '').split(',').at(-1)?.trim()
+    if (value) return value
+  }
+  return req.socket.remoteAddress || 'unknown'
 }
 
 export interface FailureLimiter {

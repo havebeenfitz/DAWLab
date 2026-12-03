@@ -13,7 +13,10 @@ const rows = (page: Page) => page.locator(".track-stats__row");
 
 async function timerSeconds(page: Page): Promise<number> {
   const text = (await page.locator(".playback-timer").innerText()).replace(/\s/g, "");
-  const [, min, sec, tenths] = text.match(/(\d+):(\d+)\.(\d)/)!;
+  const time = text.match(/(\d+):(\d+)\.(\d)/);
+  // No time on the timer yet (playback still starting): -1, so a poll keeps waiting instead of failing.
+  if (!time) return -1;
+  const [, min, sec, tenths] = time;
   return Number(min) * 60 + Number(sec) + Number(tenths) / 10;
 }
 

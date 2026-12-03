@@ -13,6 +13,9 @@ services:
         generateValue: true
       - key: DATA_DIR
         value: /data
+      # Render serves through Cloudflare, which sets this header itself: the failure limits count per real caller.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
     disk:
       name: dawlab-hub-data
       mountPath: /data

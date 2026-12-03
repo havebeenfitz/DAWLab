@@ -84,7 +84,7 @@ export function extractMetadataInBackground(
 
   // Handle worker errors
   worker.on('error', (err) => {
-    console.error(`[MetadataManager] Worker error for commit ${commitId}:`, err.message);
+    console.error(`[MetadataManager] Worker error for commit ${commitId}:`, (err as Error).message);
   });
 
   // Handle worker exit
