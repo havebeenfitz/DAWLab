@@ -75,6 +75,7 @@ export const Settings: React.FC = () => {
 
   // Watched folders — where DAWLab looks for newly-created projects
   const [watchedDirs, setWatchedDirs] = useState<WatchedDir[]>([]);
+  const [lookForNew, setLookForNew] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
 
   // Audio output — device + preview volume (persisted by lib/audioOutput)
@@ -270,8 +271,19 @@ export const Settings: React.FC = () => {
     try {
       const dirs: WatchedDir[] = await window.ipcRenderer.invoke('get-watched-directories');
       setWatchedDirs(dirs || []);
+      setLookForNew((await window.ipcRenderer.invoke('get-look-for-new-projects')) !== false);
     } catch (err) {
       console.error('Error loading watched directories:', err);
+    }
+  };
+
+  const changeLookForNew = async (on: boolean) => {
+    setLookForNew(on);
+    try {
+      await window.ipcRenderer.invoke('set-look-for-new-projects', on);
+    } catch (err: any) {
+      setLookForNew(!on);
+      setMessage({ type: 'error', text: err?.message ?? 'Failed to save' });
     }
   };
 
@@ -629,6 +641,20 @@ export const Settings: React.FC = () => {
         <div className="form-field">
           <label className="form-field-label">Watched Folders</label>
           <div className="form-field-content">
+            <label className="ui-check">
+              <input
+                id="look-for-new-projects"
+                type="checkbox"
+                checked={lookForNew}
+                onChange={(e) => { void changeLookForNew(e.target.checked); }}
+              />
+              <span>Look for new projects in folders</span>
+            </label>
+            {!lookForNew ? (
+              <p className="field-hint">
+                Off: DAWLab doesn’t look through any folder and doesn’t remember where projects are. Only the projects you add are in the Library.
+              </p>
+            ) : (<>
             {watchedDirs.length === 0 ? (
               <p className="watched-empty">
                 No folders yet. DAWLab remembers where you save projects, or add one below.
@@ -666,6 +692,7 @@ export const Settings: React.FC = () => {
               DAWLab checks these folders on launch for newly-created projects and offers to add
               them. Nothing is added automatically.
             </p>
+            </>)}
           </div>
         </div>
 

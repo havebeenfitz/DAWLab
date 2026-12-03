@@ -57,6 +57,16 @@ describe('UserConfigManager — watched directories', () => {
     expect(list[0].source).toBe('onboarding')
   })
 
+  it('looking for new projects is on until turned off, and stays off for the next start', async () => {
+    const { UserConfigManager } = await freshConfig()
+    const m = new UserConfigManager('tester')
+    expect(m.getLookForNewProjects()).toBe(true)
+    m.setLookForNewProjects(false)
+    expect(new UserConfigManager('tester').getLookForNewProjects()).toBe(false)
+    m.setLookForNewProjects(true)
+    expect(new UserConfigManager('tester').getLookForNewProjects()).toBe(true)
+  })
+
   it('removes a watched directory by resolved path', async () => {
     const { UserConfigManager } = await freshConfig()
     const m = new UserConfigManager('tester')

@@ -486,7 +486,10 @@ function rememberWatchedDir(
   source: "onboarding" | "project" | "manual",
 ): void {
   try {
-    getUserConfigManager(getUsername()).addWatchedDirectory(dirPath, source);
+    const manager = getUserConfigManager(getUsername());
+    // Looking for new projects turned off: folders are only watched when added by hand.
+    if (source !== "manual" && !manager.getLookForNewProjects()) return;
+    manager.addWatchedDirectory(dirPath, source);
   } catch (err) {
     console.error("[main.ts] Failed to remember watched dir:", err);
   }
@@ -573,6 +576,7 @@ ipcMain.handle(
 ipcMain.handle("scan-watched-for-new-projects", async () => {
   try {
     const manager = getUserConfigManager(getUsername());
+    if (!manager.getLookForNewProjects()) return [];
     const dirs = manager.getWatchedDirectories().map((d) => d.path);
     if (dirs.length === 0) return [];
     const found = await scanForProjects(dirs);
@@ -596,6 +600,12 @@ ipcMain.handle("ignore-found-project", async (_ev, projectPath: string) => {
 });
 
 // ---- Watched folders (viewable/editable in Settings) ----
+
+ipcMain.handle("get-look-for-new-projects", () => getUserConfigManager(getUsername()).getLookForNewProjects());
+ipcMain.handle("set-look-for-new-projects", (_ev, on: boolean) => {
+  getUserConfigManager(getUsername()).setLookForNewProjects(!!on);
+  return !!on;
+});
 
 ipcMain.handle("get-watched-directories", async () => {
   try {

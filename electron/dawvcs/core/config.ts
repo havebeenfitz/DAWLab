@@ -55,6 +55,7 @@ export interface UserConfigData {
   defaultStorageMode?: 'home' | 'project'; // Default storage location for newly created projects
   watchedDirectories?: WatchedDir[]; // Folders re-scanned for newly-created projects
   ignoredProjectPaths?: string[]; // Resolved project paths the user dismissed from suggestions
+  lookForNewProjects?: boolean; // false: no watched folders, no scan for new projects (default on)
 }
 
 // ============================================
@@ -91,6 +92,7 @@ export class UserConfigManager {
         defaultStorageMode: raw.defaultStorageMode || undefined,
         watchedDirectories: raw.watchedDirectories || [],
         ignoredProjectPaths: raw.ignoredProjectPaths || [],
+        ...(raw.lookForNewProjects === false ? { lookForNewProjects: false } : {}),
       };
     } catch (err) {
       console.error('[UserConfigManager] Error loading config:', err);
@@ -355,6 +357,17 @@ export class UserConfigManager {
   }
 
   // ---- Watched Directories (auto project detection) ----
+
+  /** Whether DAWLab looks for new projects in watched folders (and remembers folders to watch). On unless turned off. */
+  getLookForNewProjects(): boolean {
+    return this.data.lookForNewProjects !== false;
+  }
+
+  setLookForNewProjects(on: boolean): void {
+    if (on) delete this.data.lookForNewProjects;
+    else this.data.lookForNewProjects = false;
+    this.save();
+  }
 
   /** Get the folders DAWLab re-scans for new projects. */
   getWatchedDirectories(): WatchedDir[] {
