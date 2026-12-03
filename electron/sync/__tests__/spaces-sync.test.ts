@@ -427,7 +427,7 @@ describe('Shared folders', () => {
     expect(getLocalSpace(aliceFolder)?.lastError).toBeUndefined()
   })
 
-  it('renames: only the owner, with folder and DAW file, and everyone follows; Finder renames are found, never downloaded again', async () => {
+  it('renames: only the owner or an admin, with folder and DAW file, and everyone follows; Finder renames are found, never downloaded again', async () => {
     setUsername('alice')
     const erinCode = (await createInvite(aliceFolder, 'edit')).code
     setUsername('erin')
@@ -451,20 +451,21 @@ describe('Shared folders', () => {
     setUsername('erin')
     await expect(renameAnyProject('Intro', 'Mine')).rejects.toThrow(/Only the owner/)
     const followed = await syncSpace(erin.folderId)
-    expect(followed.renamedProjects).toEqual([{ from: 'Intro', to: 'Overture' }])
+    expect(followed.renamedProjects).toEqual([{ from: 'Intro', to: 'Overture', folderRenamed: true }])
     expect(followed.addedProjects).toEqual([])
     expect(getProjectPath('Overture')).toBe(path.join(path.dirname(erinIntro), 'Overture'))
     expect(fs.existsSync(path.join(getProjectPath('Overture')!, 'Overture.als'))).toBe(true)
     expect(versions('Overture')).toHaveLength(kept)
 
-    // A member renames their folder in Finder: found again by its files, keeps the server's name.
+    // A member renames their folder in Finder: found again, and it gets the project's name back.
     const snow = getProjectPath('Snow')!
     fs.renameSync(snow, `${snow} (mine)`)
     const relinked = await syncSpace(erin.folderId)
     expect(relinked.addedProjects).toEqual([])
     expect(relinked.failed).toEqual([])
-    expect(getProjectPath('Snow')).toBe(`${snow} (mine)`)
-    expect(fs.existsSync(snow)).toBe(false)
+    expect(relinked.renamedFolders).toEqual([{ project: 'Snow', from: 'Snow (mine)' }])
+    expect(getProjectPath('Snow')).toBe(snow)
+    expect(fs.existsSync(`${snow} (mine)`)).toBe(false)
 
     // The owner renames the folder in Finder: the project takes the folder's name, for everyone.
     setUsername('alice')
@@ -476,7 +477,8 @@ describe('Shared folders', () => {
     expect(fs.existsSync(path.join(work, 'alice', 'Overture'))).toBe(false)
     expect(versions('Prelude')).toHaveLength(kept)
     setUsername('erin')
-    expect((await syncSpace(erin.folderId)).renamedProjects).toEqual([{ from: 'Overture', to: 'Prelude' }])
+    expect((await syncSpace(erin.folderId)).renamedProjects).toEqual([{ from: 'Overture', to: 'Prelude', folderRenamed: true }])
+    expect(fs.existsSync(path.join(getProjectPath('Prelude')!, 'Prelude.als'))).toBe(true)
     await leaveSpace(erin.folderId)
   })
 

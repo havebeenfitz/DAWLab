@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, Copy, FolderOpen, Check } from "lucide-react";
 import { ChangeProjectPathModal } from '@/components/ChangeProjectPathModal';
 import { TagChip } from '@/components/ui/TagChip';
@@ -30,6 +30,7 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
   onBack,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [editingProject, setEditingProject] = useState<EditingProject | null>(
     null,
   );
@@ -493,7 +494,9 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
           onClose={() => setShowChangePathModal(false)}
           currentPath={editingProject.project_path || ''}
           projectId={projectId}
-          onPathChanged={() => {
+          onPathChanged={(renamedTo) => {
+            // The project took the folder's name: the page reopens under it.
+            if (renamedTo) navigate(`/history/${projectId}`, { replace: true, state: { ...location.state, projectName: renamedTo } });
             // Reload project details to get updated path
             window.location.reload();
           }}

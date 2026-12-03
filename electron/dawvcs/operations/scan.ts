@@ -2,12 +2,8 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { promises as fsp } from 'fs'
-import {
-  DAW,
-  PROJECT_EXTENSIONS,
-  detectDAW,
-  getProjectFileCandidates,
-} from '../core/daw-detection'
+import { DAW, detectDAW, getProjectFileCandidates } from '../core/daw-detection'
+import { isDawFileName } from '../../../shared/renames'
 import { getAllProjects } from '../core/registry'
 
 export interface ScannedProject {
@@ -71,8 +67,7 @@ export function getDefaultScanRoots(): string[] {
 function looksLikeProjectDir(entries: fs.Dirent[]): boolean {
   return entries.some((e) => {
     if (e.isDirectory() && e.name === 'Ableton Project Info') return true
-    const ext = path.extname(e.name).toLowerCase()
-    return PROJECT_EXTENSIONS.includes(ext)
+    return isDawFileName(e.name)
   })
 }
 

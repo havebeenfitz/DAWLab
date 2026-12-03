@@ -57,14 +57,79 @@ export interface InvitePreview {
   alreadyIn?: { folderId: string; role: SpaceRole }
 }
 
-export interface SyncNowResult {
+/** A shared project renamed on this Mac by a sync. */
+export interface RenamedProject { from: string; to: string; folderRenamed: boolean; folderKept?: string }
+/** What a sync renamed on this Mac, and what waits for the project to be closed in its DAW. */
+export interface RenameNotices {
+  renamedProjects?: RenamedProject[]
+  renamedFolders?: Array<{ project: string; from: string }>
+  waitingRenames?: Array<{ from: string; to: string; app: string }>
+  restoredProjects?: string[]
+  missingFolders?: string[]
+  offlineProjects?: string[]
+}
+
+/**
+ * The toasts for what a sync renamed or couldn't find. What waits (a rename for
+ * its DAW, a missing folder, a project for its drive) is told once per `seen` set.
+ */
+export function renameMessages(r: RenameNotices, seen: Set<string>): Array<{ title: string; body: string }> {
+  const out: Array<{ title: string; body: string }> = []
+  for (const p of r.renamedProjects ?? []) {
+    seen.delete(`${p.from}\u0000${p.to}`)
+    const body = p.folderKept
+      ? `Its folder on this Mac keeps its name: ${p.folderKept}.`
+      : p.folderRenamed ? 'Its folder on this Mac has the new name too.' : 'Everyone in the shared folder sees the new name.'
+    out.push({ title: `“${p.from}” is now “${p.to}”`, body })
+  }
+  for (const f of r.renamedFolders ?? []) {
+    seen.delete(`${f.project}\u0000${f.project}`)
+    out.push({ title: `Folder renamed to “${f.project}”`, body: `It was “${f.from}”. In a shared folder, a project’s folder carries the project’s name.` })
+  }
+  for (const w of r.waitingRenames ?? []) {
+    const key = `${w.from}\u0000${w.to}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      title: w.from === w.to ? `“${w.from}” keeps its old file names for now` : `“${w.from}” is now “${w.to}” for everyone`,
+      body: `It’s open in ${w.app}. Close it there, and DAWLab renames it on this Mac at the next sync, or press Sync now.`,
+    })
+  }
+  for (const name of r.restoredProjects ?? []) {
+    seen.delete(`missing\u0000${name}`)
+    out.push({
+      title: `“${name}” is back`,
+      body: 'Its folder was gone from this Mac, so DAWLab laid out the newest version again, under the project’s name.',
+    })
+  }
+  for (const name of r.missingFolders ?? []) {
+    const key = `missing\u0000${name}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      title: `“${name}” can’t come back yet`,
+      body: `Its folder was gone from this Mac, and another folder called “${name}” is in its place. Rename or move that one, then press Sync now.`,
+    })
+  }
+  for (const name of r.offlineProjects ?? []) {
+    const key = `offline\u0000${name}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      title: `“${name}” is on a drive that isn’t connected`,
+      body: 'DAWLab leaves it as it is. Connect the drive, and it syncs again.',
+    })
+  }
+  return out
+}
+
+export interface SyncNowResult extends RenameNotices {
   ok: boolean
   pulledVersions?: number
   pushedVersions?: number
   addedProjects?: string[]
   uploadedProjects?: string[]
   removedProjects?: string[]
-  renamedProjects?: Array<{ from: string; to: string }>
   failed?: Array<{ project: string; error: string }>
   error?: string
 }
@@ -79,6 +144,7 @@ export function describeSync(r: SyncNowResult): string {
     r.pushedVersions ? `${plural(r.pushedVersions, 'version')} sent` : '',
     r.removedProjects?.length ? `${plural(r.removedProjects.length, 'project')} deleted from the server` : '',
     r.renamedProjects?.length ? `${plural(r.renamedProjects.length, 'project')} renamed` : '',
+    r.renamedFolders?.length ? `${plural(r.renamedFolders.length, 'folder')} renamed` : '',
   ].filter(Boolean)
   return parts.length ? parts.join(', ') : 'Up to date'
 }
@@ -96,7 +162,7 @@ export interface SyncStatus {
   looping?: boolean
   /** Automatic syncs were stopped by hand until "Sync now". */
   paused?: boolean
-  result?: { pushedVersions: number; pulledVersions: number; addedProjects: string[]; uploadedProjects?: string[]; removedProjects?: string[]; renamedProjects?: Array<{ from: string; to: string }>; failed: Array<{ project: string; error: string }> }
+  result?: RenameNotices & { pushedVersions: number; pulledVersions: number; addedProjects: string[]; uploadedProjects?: string[]; removedProjects?: string[]; failed: Array<{ project: string; error: string }> }
 }
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => window.ipcRenderer.invoke(channel, ...args)

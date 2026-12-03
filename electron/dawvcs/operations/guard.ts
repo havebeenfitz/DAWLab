@@ -33,12 +33,21 @@ export class ProjectOpenInDawError extends Error {
   }
 }
 
+/** The DAW holding the project's files open, or null (also when that can't be told). */
+export async function dawHoldingProject(projectName: string): Promise<string | null> {
+  if (!dawOpenCheck) return null
+  try {
+    const state = await dawOpenCheck(projectName)
+    return state.app && state.holdsFiles ? state.app : null
+  } catch {
+    return null
+  }
+}
+
 /** Refuses (throws ProjectOpenInDawError) while the project is open in its DAW. */
 export async function assertNotOpenInDaw(projectName: string): Promise<void> {
-  if (!dawOpenCheck) return
-  let state: { app: string | null; holdsFiles: boolean }
-  try { state = await dawOpenCheck(projectName) } catch { return }
-  if (state.app && state.holdsFiles) throw new ProjectOpenInDawError(state.app, projectName)
+  const app = await dawHoldingProject(projectName)
+  if (app) throw new ProjectOpenInDawError(app, projectName)
 }
 
 const usableFolder = (p: string | null | undefined): p is string =>

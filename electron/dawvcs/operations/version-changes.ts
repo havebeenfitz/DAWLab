@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { loadLocalProjectLog } from '../core/log'
-import { getCommitFileMap } from '../core/commits'
+import { getWorkingFileMap } from '../core/working-files'
 import { getCasPath } from '../core/cas'
 import { getProjectStorageDirs } from '../core/storage-location'
 import type { FileMapEntry } from '../types'
@@ -153,14 +153,14 @@ export async function getVersionChanges(projectName: string, commitId: string, b
   const log = loadLocalProjectLog(projectName)
   if (!log) throw new Error(`Project '${projectName}' not found`)
   const { commitsDir, casDir } = getProjectStorageDirs(projectName)
-  const current = getCommitFileMap(projectName, commitId, commitsDir)
+  const current = getWorkingFileMap(projectName, commitId, commitsDir)
   const parent = baseId
     ? (log.branches ?? []).flatMap((b: any) => b.commits).find((c: any) => String(c.commit_id) === baseId) ?? null
     : findParent(log, commitId)
   let previous: FileMapEntry[] | null = null
   if (parent) {
     try {
-      previous = getCommitFileMap(projectName, parent.commit_id, commitsDir)
+      previous = getWorkingFileMap(projectName, parent.commit_id, commitsDir)
     } catch {
       previous = null
     }
@@ -227,10 +227,10 @@ export function logicSummaryOfVersion(projectName: string, commitId: string): st
     const log = loadLocalProjectLog(projectName)
     if (!log || !/logic/i.test(String(log.daw ?? ''))) return null
     const { commitsDir, casDir } = getProjectStorageDirs(projectName)
-    const current = getCommitFileMap(projectName, commitId, commitsDir)
+    const current = getWorkingFileMap(projectName, commitId, commitsDir)
     const parent = findParent(log, commitId)
     if (!parent) return null
-    const previous = getCommitFileMap(projectName, parent.commit_id, commitsDir)
+    const previous = getWorkingFileMap(projectName, parent.commit_id, commitsDir)
     const lines = logicChangesBetween({ kind: 'version', map: previous, casDir }, { kind: 'version', map: current, casDir })
     // A loss leads, so it is never cut off.
     const sorted = (lines ?? []).filter((l) => l.kind !== 'other').sort((a, b) => Number(!!b.loss) - Number(!!a.loss))
@@ -256,7 +256,7 @@ export async function getUnsavedVersionChanges(projectName: string): Promise<Ver
   const root = getProjectPath(projectName)
   if (!log || !root || root === 'NA') return null
   const { commitsDir, casDir } = getProjectStorageDirs(projectName)
-  const base = getCommitFileMap(projectName, baseId, commitsDir)
+  const base = getWorkingFileMap(projectName, baseId, commitsDir)
   const parent = (log.branches ?? []).flatMap((b: any) => b.commits ?? []).find((c: any) => String(c.commit_id) === baseId) ?? null
   const daw = String(log.daw ?? '')
 

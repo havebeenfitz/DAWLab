@@ -8,6 +8,8 @@ import CompareView from "../../src/components/Compare/CompareView";
 import { PreviewBar } from "../../src/pages/History/components/PreviewBar";
 import { ABPlayer } from "../../src/pages/ABPlayer/ABPlayer";
 import { ShareFolderDialog } from "../../src/components/Sharing/ShareFolderDialog";
+import { SharingProvider } from "../../src/components/Sharing/SharingContext";
+import { Toaster } from "../../src/components/ui/Toaster";
 import type { SharedFolder, SpaceMember } from "../../src/components/Sharing/hub";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -34,7 +36,7 @@ function shareInvoke(channel: string, ...args: unknown[]): unknown {
     const local = sharedFolder();
     return { space: { id: "s1", name: "Album", createdAt: "2026-11-01T00:00:00Z" }, me: members.find((m) => m.id === me), members: local.members, projects: [], local };
   }
-  if (channel === "hub-list-invites") return [];
+  if (channel === "hub-list-invites" || channel === "hub-list-spaces") return [];
   if (channel === "hub-server-storage") return { totalBytes: 10 * 1024 ** 3, freeBytes: 7 * 1024 ** 3 };
   if (channel === "hub-change-role") {
     roleCalls.push(args);
@@ -44,6 +46,12 @@ function shareInvoke(channel: string, ...args: unknown[]): unknown {
   }
   return undefined;
 }
+
+/** Events from the "main process": a test sends one with window.emitIpc(channel, payload). */
+const listeners = new Map<string, Array<(event: unknown, payload: unknown) => void>>();
+(window as unknown as { emitIpc: (channel: string, payload: unknown) => void }).emitIpc = (channel, payload) => {
+  for (const handler of listeners.get(channel) ?? []) handler({}, payload);
+};
 
 (window as unknown as { ipcRenderer: unknown }).ipcRenderer = {
   invoke: async (channel: string, a: string, id: string, ...rest: unknown[]) => {
@@ -56,7 +64,10 @@ function shareInvoke(channel: string, ...args: unknown[]): unknown {
     if (channel === "pick-audio-files") return ["/Users/max/Mixes/quiet.wav", "/Users/max/Mixes/loud.wav"];
     return null;
   },
-  on() {}, off() {}, removeListener() {}, send() {},
+  on(channel: string, handler: (event: unknown, payload: unknown) => void) {
+    listeners.set(channel, [...(listeners.get(channel) ?? []), handler]);
+  },
+  off() {}, removeListener() {}, send() {},
 };
 
 const versions = [
@@ -98,9 +109,16 @@ function Share() {
   return <ShareFolderDialog target={{ folderId: "f1", folderName: "Album" }} shared={shared} onClose={() => {}} onChanged={() => {}} />;
 }
 
+/** What a background sync tells you: the app's notices, fed by "hub-status" events. */
+function SyncNotices() {
+  return <SharingProvider><Toaster /></SharingProvider>;
+}
+
 const view = params.get("view");
 const page = view === "share"
   ? <Share />
+  : view === "sync"
+  ? <SyncNotices />
   : view === "player"
   ? <Player />
   : view === "ab"

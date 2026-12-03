@@ -21,6 +21,18 @@ describe('hub protocol', () => {
     expect(merged.lastCheckout).toEqual({ commitId: '1' })
   })
 
+  it('keeps every rename when merging, and drops malformed ones when sharing', () => {
+    const a = { from: 'Song', to: 'Song 2', at: '2026-12-01T10:00:00Z' }
+    const b = { from: 'Song 2', to: 'Song 3', at: '2026-12-02T10:00:00Z' }
+    const shared = toSharedLog({ ...log([]), renames: [b, { from: 'x' }, a] })
+    expect(shared.renames).toEqual([a, b])
+    expect(toSharedLog({ ...log([]), renames: [{ from: 'x' }] }).renames).toBeUndefined()
+    // A log from a Mac that hasn't seen a rename (or an older app) never drops it.
+    expect((mergeLogs({ ...log([]), renames: [a] }, toSharedLog(log([]))) as any).renames).toEqual([a])
+    expect((mergeLogs({ ...log([]), renames: [b] }, shared) as any).renames).toEqual([a, b])
+    expect('renames' in mergeLogs(log([]), toSharedLog(log([])))).toBe(false)
+  })
+
   it('never shares local-only state', () => {
     const shared: any = toSharedLog({ ...log([]), lastCheckout: {}, draft: {}, current_branch: 'x', collaborators: [] })
     expect(Object.keys(shared).sort()).toEqual(['branches', 'daw', 'id', 'name'])

@@ -7,7 +7,8 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { loadLocalProjectLog, saveProjectLog } from '../core/log'
-import { getCommitFileMap, getCommitPath } from '../core/commits'
+import { getCommitPath } from '../core/commits'
+import { getWorkingFileMap, projectRenames } from '../core/working-files'
 import { getCasPath } from '../core/cas'
 import { getProjectPath } from '../core/registry'
 import { getProjectStorageDirs } from '../core/storage-location'
@@ -18,6 +19,7 @@ import { AUDIO_EXT, sampleHashOfBlob, sampleHashOfWorkingFile, sampleCacheFile }
 import { parentForNewVersion } from './commit'
 import { saveUnsavedWork, assertNotOpenInDaw } from './guard'
 import { trashFiles, pruneEmptyDirs, type TrashFn } from '../core/trash'
+import { projectWork } from '../core/project-work'
 
 export type WorkingChangeKind = 'added' | 'modified' | 'deleted'
 
@@ -78,7 +80,7 @@ function projectState(projectName: string, pickBase: (log: any) => string | null
   const baseCommitId = pickBase(log)
   const files = new Map<string, string>()
   if (baseCommitId) {
-    for (const e of getCommitFileMap(projectName, baseCommitId, commitsDir)) {
+    for (const e of getWorkingFileMap(projectName, baseCommitId, commitsDir, projectRenames(projectName, log))) {
       // Older versions may still list noise; folders ("empty") are not files.
       if (e.hash && e.hash !== 'empty' && !isNoisePath(e.path)) files.set(e.path, e.hash)
     }
@@ -154,7 +156,11 @@ export async function getUnsavedChanges(projectName: string): Promise<WorkingCha
  * and deleted files are restored from the saved version. If the Trash step
  * fails nothing in the project has changed.
  */
-export async function discardWorkingChanges(projectName: string, expectedBaseId: string, trash: TrashFn): Promise<DiscardResult> {
+export function discardWorkingChanges(projectName: string, expectedBaseId: string, trash: TrashFn): Promise<DiscardResult> {
+  return projectWork(projectName, () => putBackSaved(projectName, expectedBaseId, trash))
+}
+
+async function putBackSaved(projectName: string, expectedBaseId: string, trash: TrashFn): Promise<DiscardResult> {
   const { log, projectPath, casDir, commitsDir, baseCommitId, files } = savedState(projectName)
   if (!baseCommitId) throw new Error('There is no saved version to go back to yet.')
   if (baseCommitId !== expectedBaseId) throw new Error('The saved version changed in the meantime. Look at the changes again.')

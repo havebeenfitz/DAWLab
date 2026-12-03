@@ -11,7 +11,7 @@ import { readLogicFacts, diffLogicFacts, lostSince, type LogicFacts, type LogicC
 import { songInfoFromLogicMetadata } from './song-info'
 import { mergePlan, type MergePlan } from '../../../shared/logic-merge'
 import { loadLocalProjectLog } from '../core/log'
-import { getCommitFileMap } from '../core/commits'
+import { getWorkingFileMap } from '../core/working-files'
 import { getProjectPath } from '../core/registry'
 import { getProjectStorageDirs } from '../core/storage-location'
 import { parentForNewVersion } from './commit'
@@ -131,7 +131,7 @@ export function folderDataPaths(root: string, candidates: string[]): string[] {
 function versionSide(projectName: string, commitId: string): Side | null {
   try {
     const { commitsDir, casDir } = getProjectStorageDirs(projectName)
-    return { kind: 'version', map: getCommitFileMap(projectName, commitId, commitsDir), casDir }
+    return { kind: 'version', map: getWorkingFileMap(projectName, commitId, commitsDir), casDir }
   } catch {
     return null
   }

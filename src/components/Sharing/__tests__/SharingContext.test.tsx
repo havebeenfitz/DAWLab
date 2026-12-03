@@ -122,6 +122,19 @@ describe('SharingProvider', () => {
       ]);
     });
 
+    it('tells renames, and a rename waiting for the DAW only once', async () => {
+      await renderProvider();
+      const waiting = { waitingRenames: [{ from: 'rain', to: 'storm', app: 'Logic Pro' }] };
+      await act(async () => {
+        emitIpc('hub-status', status({ result: { pushedVersions: 0, pulledVersions: 0, addedProjects: [], failed: [], renamedProjects: [{ from: 'snow', to: 'hannah', folderRenamed: true }], ...waiting } }));
+      });
+      expect(libraryChanged).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        emitIpc('hub-status', status({ result: { pushedVersions: 0, pulledVersions: 0, addedProjects: [], failed: [], ...waiting } }));
+      });
+      expect(currentNotices().map((n) => n.title)).toEqual(['“snow” is now “hannah”', '“rain” is now “storm” for everyone']);
+    });
+
     it('uses singular wording for one project or one version', async () => {
       await renderProvider();
       await act(async () => {

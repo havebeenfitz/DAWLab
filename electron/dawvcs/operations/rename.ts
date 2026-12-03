@@ -1,88 +1,163 @@
 /**
- * Renaming a project: its name in DAWLab, and optionally its folder on disk
- * with the DAW file named after it. Every place that stores the project by
- * name follows: the registry, the log file, the versions folder.
+ * Renaming a project: its name in DAWLab, its folder on disk, and the DAW file
+ * named after it. Every place that stores the project by name follows: the
+ * registry, the log file, the versions folder. The log records the rename, so
+ * versions saved before still match the renamed DAW file (shared/renames.ts).
  *
  * Also finds projects whose folder was renamed or moved outside DAWLab, so a
  * sync never lays a project out again into the folder it no longer has.
  */
 import fs from 'fs'
 import path from 'path'
+import { HOME, VCS_DIR, VOLUMES_DIR } from '../core/constants'
 import { loadRegistry, saveRegistry } from '../core/registry'
-import { loadLocalProjectLog, saveProjectLog, deleteProjectLog } from '../core/log'
+import { loadLocalProjectLog, saveProjectLog, moveProjectLog, strandedLogName } from '../core/log'
 import { resolveStorageDirs, getProjectStorageDirs, type StorageMode } from '../core/storage-location'
-import { getCommitFileMap } from '../core/commits'
+import { getWorkingFileMap, projectRenames } from '../core/working-files'
+import { cleanRenames, isDawFileName, mergeRenames, projectNameProblem, renamedDawFile, type ProjectRename } from '../../../shared/renames'
 
-/** Project files of the DAWs DAWLab knows, named after the project. */
-const DAW_EXTENSIONS = ['.logicx', '.als', '.flp', '.ptx', '.cpr', '.rpp', '.song', '.bwproject', '.reason']
+/** The other project on this Mac called `name`, ignoring case as a Mac's disk does; null when there is none. */
+export function projectNamed(name: string, except?: string): string | null {
+  const lower = name.toLowerCase()
+  return Object.keys(loadRegistry()).find((n) => n !== except && n.toLowerCase() === lower) ?? null
+}
 
 /** A name that works as a folder name on macOS and Windows; throws with a reason otherwise. */
 export function checkProjectName(raw: unknown): string {
-  const name = String(raw ?? '').trim()
-  if (!name) throw new Error('Type a name for the project.')
-  if (name.length > 120) throw new Error('That name is too long.')
-  if (/[\\/:*?"<>|\p{Cc}]/u.test(name)) throw new Error('A project name can’t contain / \\ : * ? " < > |')
-  if (name.startsWith('.')) throw new Error('A project name can’t start with a dot.')
+  const name = String(raw ?? '').trim().normalize('NFC')
+  const problem = projectNameProblem(name)
+  if (problem) throw new Error(problem)
   return name
 }
+
+/**
+ * What happens to the project's folder on disk:
+ * - `keep`: it stays as it is.
+ * - `if-named-after`: it takes the new name when it carries the old one. A
+ *   folder you named otherwise is your choice and stays.
+ * - `follow`: it always takes the project's name. For copies DAWLab laid out
+ *   itself (a shared project downloaded to this Mac).
+ */
+export type FolderRename = 'keep' | 'if-named-after' | 'follow'
 
 export interface RenameResult {
   name: string
   path: string
   /** The folder on disk was renamed too. */
   folderRenamed: boolean
+  /** Why the folder kept its name when it should have followed (`follow` only). */
+  folderKept?: string
+}
+
+const usable = (p: string | null | undefined): p is string => !!p && p !== 'NA' && p !== '/' && fs.existsSync(p)
+
+const inside = (child: string, parent: string) => {
+  const rel = path.relative(parent, child)
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+/** The folders macOS keeps in a home folder: never a project's own, whatever was picked. */
+const MAC_HOME_FOLDERS = new Set(['Applications', 'Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures', 'Public'])
+
+/** True when the folder is on a drive that isn't connected (a Mac lists connected drives in /Volumes). */
+export function folderOffline(folder: string): boolean {
+  const volumes = path.resolve(VOLUMES_DIR)
+  const resolved = path.resolve(folder)
+  if (!inside(resolved, volumes)) return false
+  return !fs.existsSync(path.join(volumes, path.relative(volumes, resolved).split(path.sep)[0]))
 }
 
 /**
- * Renames a project. With `renameFolder`, the folder (when it is named after
- * the project) and the DAW file inside it named the same way are renamed too.
- * Nothing changes when a step can't be done safely.
+ * Why `folder` must not be renamed to `newName`, or null when it is safe: the
+ * name is taken next to it, or it isn't a project's own folder (a disk, your
+ * home folder or one macOS keeps in it such as Music, a folder holding DAWLab's data
+ * or another project, or a folder inside another project).
  */
-export function renameProject(oldName: string, rawNewName: string, opts: { renameFolder: boolean }): RenameResult {
+export function folderRenameBlocker(folder: string, newName: string, projectName: string): string | null {
+  const resolved = path.resolve(folder)
+  const parent = path.dirname(resolved)
+  const target = path.join(parent, newName)
+  if (target !== resolved && fs.existsSync(target) && !sameFile(target, resolved)) {
+    return `there is already a folder named “${newName}” next to it`
+  }
+  const home = path.resolve(HOME)
+  const root = path.parse(resolved).root
+  const macFolder = parent === home && MAC_HOME_FOLDERS.has(path.basename(resolved))
+  if (resolved === root || parent === root || resolved === home || macFolder || parent === path.resolve(VOLUMES_DIR)) {
+    return 'it isn’t a project folder of its own'
+  }
+  const vcs = path.resolve(VCS_DIR)
+  if (resolved === vcs || inside(vcs, resolved) || inside(resolved, vcs)) return 'it holds DAWLab’s own data'
+  for (const [name, entry] of Object.entries<any>(loadRegistry())) {
+    if (name === projectName || !entry?.path || entry.path === 'NA' || entry.path === '/') continue
+    const other = path.resolve(entry.path)
+    if (other === resolved || inside(other, resolved)) return `it also holds the project “${name}”`
+    if (inside(resolved, other)) return `it is inside the project “${name}”`
+  }
+  return null
+}
+
+/**
+ * Renames a project, and its folder as `opts.folder` says. All or nothing:
+ * when a step fails, everything done so far is put back and it throws.
+ * With `follow` an unsafe folder rename doesn't fail the rename: the project
+ * takes the new name and the folder stays, with the reason in `folderKept`.
+ * `opts.record` is added to the log's renames (a shared project's come from
+ * the hub instead). The DAW file follows with `applyDawFileRenames`.
+ */
+export function renameProject(
+  oldName: string, rawNewName: string, opts: { folder: FolderRename; record?: ProjectRename | null },
+): RenameResult {
   const newName = checkProjectName(rawNewName)
   const registry = loadRegistry()
   const entry = registry[oldName]
   if (!entry) throw new Error(`Project '${oldName}' not found`)
   const oldPath: string = entry.path
-  const hasFolder = !!oldPath && oldPath !== 'NA' && oldPath !== '/' && fs.existsSync(oldPath)
-  if (newName === oldName && (!opts.renameFolder || !hasFolder || path.basename(oldPath) === newName)) {
-    return { name: oldName, path: oldPath, folderRenamed: false }
+  const hasFolder = usable(oldPath)
+  // On a drive that isn't connected, its folder (and versions kept in it) can't follow now.
+  if (!hasFolder && oldPath && oldPath !== 'NA' && folderOffline(oldPath)) {
+    throw new Error(`“${oldName}” is on a drive that isn’t connected. Connect it, then rename.`)
   }
-  if (newName !== oldName && registry[newName]) throw new Error(`There is already a project named “${newName}”.`)
+  const oldFolderName = hasFolder ? path.basename(oldPath) : ''
+  const wantsFolder = hasFolder && oldFolderName !== newName && (
+    opts.folder === 'follow' || (opts.folder === 'if-named-after' && oldFolderName === oldName))
+  if (newName === oldName && !wantsFolder) return { name: oldName, path: oldPath, folderRenamed: false }
+  const other = newName === oldName ? null : projectNamed(newName, oldName)
+  if (other) throw new Error(`There is already a project named “${other}”.`)
 
   const log = loadLocalProjectLog(oldName)
   if (!log) throw new Error(`Project '${oldName}' has no history on this Mac.`)
 
-  // 1. The folder, when it carries the project's name (a folder named otherwise stays as it is).
-  let newPath = oldPath
-  let folderRenamed = false
-  const oldFolderName = hasFolder ? path.basename(oldPath) : ''
-  if (opts.renameFolder && hasFolder && oldFolderName === oldName) {
-    const target = path.join(path.dirname(oldPath), newName)
-    if (target !== oldPath) {
-      if (fs.existsSync(target) && !sameFile(target, oldPath)) {
-        throw new Error(`There is already a folder named “${newName}” next to this project.`)
-      }
-      fs.renameSync(oldPath, target)
-      newPath = target
-      folderRenamed = true
+  let folderKept: string | undefined
+  let renameFolder = wantsFolder
+  if (wantsFolder) {
+    const blocker = folderRenameBlocker(oldPath, newName, oldName)
+    if (blocker && opts.folder === 'follow') {
+      folderKept = blocker
+      renameFolder = false
+      if (newName === oldName) return { name: oldName, path: oldPath, folderRenamed: false, folderKept }
+    } else if (blocker) {
+      throw new Error(`The folder can’t be renamed: ${blocker}.`)
     }
   }
 
+  const undo: Array<() => void> = []
   try {
-    // 2. The DAW file named after the project or its old folder.
-    let primaryFile = log.primaryFile ?? null
-    if (folderRenamed) {
-      for (const entryName of fs.readdirSync(newPath)) {
-        const ext = path.extname(entryName)
-        const base = entryName.slice(0, entryName.length - ext.length)
-        if (!DAW_EXTENSIONS.includes(ext.toLowerCase())) continue
-        if (base !== oldName && base !== oldFolderName) continue
-        const renamed = newName + ext
-        if (fs.existsSync(path.join(newPath, renamed))) continue
-        fs.renameSync(path.join(newPath, entryName), path.join(newPath, renamed))
-        if (primaryFile === entryName) primaryFile = renamed
-      }
+    // 1. The folder.
+    let newPath = oldPath
+    if (renameFolder) {
+      const target = path.join(path.dirname(oldPath), newName)
+      fs.renameSync(oldPath, target)
+      undo.push(() => fs.renameSync(target, oldPath))
+      newPath = target
+    }
+
+    // 2. The log. It moves before the registry changes, so a rename cut short can be
+    //    finished later from where the log is (finishInterruptedRenames).
+    if (oldName !== newName) {
+      const renames = opts.record ? mergeRenames(log.renames, [opts.record]) : cleanRenames(log.renames)
+      undo.push(() => moveProjectLog(newName, oldName, log))
+      moveProjectLog(oldName, newName, { ...log, name: newName, ...(renames.length ? { renames } : {}) })
     }
 
     // 3. The versions folder (it moved with the project folder when versions live next to it).
@@ -91,28 +166,123 @@ export function renameProject(oldName: string, rawNewName: string, opts: { renam
     const fromDir = path.join(commitsDir, oldName)
     const toDir = path.join(commitsDir, newName)
     if (oldName !== newName && fs.existsSync(fromDir)) {
-      if (fs.existsSync(toDir)) throw new Error(`Versions for “${newName}” already exist on this Mac.`)
+      if (fs.existsSync(toDir) && !sameFile(toDir, fromDir)) throw new Error(`Versions for “${newName}” already exist on this Mac.`)
       fs.renameSync(fromDir, toDir)
+      undo.push(() => fs.renameSync(toDir, fromDir))
     }
 
-    // 4. The log, then the registry.
-    if (oldName !== newName) {
-      saveProjectLog(newName, { ...log, name: newName, primaryFile })
-      deleteProjectLog(oldName, log.id)
-    } else if (primaryFile !== (log.primaryFile ?? null)) {
-      saveProjectLog(oldName, { ...log, primaryFile })
-    }
+    // 4. The registry.
     const next = { ...loadRegistry() }
     delete next[oldName]
     next[newName] = { ...entry, name: newName, path: newPath }
     saveRegistry(next)
+    return { name: newName, path: newPath, folderRenamed: renameFolder, ...(folderKept ? { folderKept } : {}) }
   } catch (err) {
-    if (folderRenamed) {
-      try { fs.renameSync(newPath, oldPath) } catch { /* leave it where it is */ }
+    for (const step of undo.reverse()) {
+      try { step() } catch { /* leave the rest where it is */ }
     }
     throw err
   }
-  return { name: newName, path: newPath, folderRenamed }
+}
+
+/**
+ * Finishes renames that were cut short (DAWLab was killed between two steps):
+ * the log already carries the new name, the registry not yet. Returns what
+ * was finished.
+ */
+export function finishInterruptedRenames(names?: string[]): Array<{ from: string; to: string }> {
+  const finished: Array<{ from: string; to: string }> = []
+  for (const [name, entry] of Object.entries<any>(loadRegistry())) {
+    if (names && !names.includes(name)) continue
+    const to = strandedLogName(name, entry?.project_id)
+    if (!to) continue
+    try {
+      finished.push({ from: name, to: renameProject(name, to, { folder: 'keep' }).name })
+    } catch (err) {
+      console.warn(`[rename] Couldn't finish renaming ${name} to ${to}:`, err)
+    }
+  }
+  return finished
+}
+
+/**
+ * Marks a project's folder as the user's own: one they shared the project
+ * from or pointed DAWLab at, not one DAWLab laid out. Its name is theirs.
+ */
+export function setOwnFolder(projectName: string, own: boolean) {
+  const registry = loadRegistry()
+  const entry = registry[projectName]
+  if (!entry || !!entry.own_folder === own) return
+  saveRegistry({ ...registry, [projectName]: { ...entry, own_folder: own } })
+}
+
+export const isOwnFolder = (projectName: string): boolean => !!loadRegistry()[projectName]?.own_folder
+
+/** A rename the hub recorded (or this Mac, for a project that isn't shared), added to the log. */
+export function recordRename(projectName: string, rename: ProjectRename) {
+  const log = loadLocalProjectLog(projectName)
+  if (!log) return
+  const renames = mergeRenames(log.renames, [rename])
+  if (renames.length !== cleanRenames(log.renames).length) saveProjectLog(projectName, { ...log, renames })
+}
+
+/** DAW files at the top of the project folder still named after a former project name, and their new names. */
+export function dawFileRenamePlan(projectName: string): Array<{ from: string; to: string }> {
+  const renames = projectRenames(projectName)
+  const root = loadRegistry()[projectName]?.path
+  if (!renames.length || !usable(root)) return []
+  let entries: string[]
+  try { entries = fs.readdirSync(root) } catch { return [] }
+  const present = new Set(entries)
+  const plan: Array<{ from: string; to: string }> = []
+  for (const name of entries) {
+    if (!isDawFileName(name)) continue
+    const to = renamedDawFile(name, renames)
+    if (path.basename(to) !== to) continue // a name, never a path
+    // Never over another file: two copies of the song are yours to sort out.
+    const target = path.join(root, to)
+    if (to !== name && !present.has(to) && !(fs.existsSync(target) && !sameFile(target, path.join(root, name)))) {
+      plan.push({ from: name, to })
+      present.add(to)
+    }
+  }
+  return plan
+}
+
+/**
+ * Gives the DAW files at the top of the project folder the project's current
+ * name, as the log's renames say. Callers make sure the DAW doesn't have the
+ * project open. Returns what was renamed, and what couldn't be and why.
+ */
+export function applyDawFileRenames(projectName: string): { done: Array<{ from: string; to: string }>; failed: string[] } {
+  const plan = dawFileRenamePlan(projectName)
+  const done: Array<{ from: string; to: string }> = []
+  const failed: string[] = []
+  if (!plan.length) return { done, failed }
+  const root = loadRegistry()[projectName].path as string
+  for (const step of plan) {
+    try {
+      fs.renameSync(path.join(root, step.from), path.join(root, step.to))
+      done.push(step)
+    } catch (err) {
+      failed.push(`Couldn’t rename ${step.from} to ${step.to}: ${(err as Error)?.message ?? err}`)
+    }
+  }
+  const log = loadLocalProjectLog(projectName)
+  if (!log || !done.length) return { done, failed }
+  const primary = done.find((d) => d.from === log.primaryFile)
+  // A file set aside as "not the project" stays set aside under its new name. The old name
+  // stays listed too: a Mac that hasn't renamed its file yet reads the same list.
+  const ignored: string[] = log.ignoredFiles ?? []
+  const alsoIgnored = done.filter((d) => ignored.includes(d.from) && !ignored.includes(d.to)).map((d) => d.to)
+  if (primary || alsoIgnored.length) {
+    saveProjectLog(projectName, {
+      ...log,
+      ...(primary ? { primaryFile: primary.to } : {}),
+      ...(alsoIgnored.length ? { ignoredFiles: [...ignored, ...alsoIgnored] } : {}),
+    })
+  }
+  return { done, failed }
 }
 
 function sameFile(a: string, b: string): boolean {
@@ -125,8 +295,39 @@ function sameFile(a: string, b: string): boolean {
 }
 
 /**
+ * A folder's identity on its disk: it stays the same when the folder is renamed
+ * or moved on that disk. Only ever compared between folders next to each other,
+ * so the disk's own number (which can change when a drive is plugged in again)
+ * is left out.
+ */
+function folderIdentity(dir: string): string | null {
+  try {
+    const st = fs.statSync(dir, { bigint: true })
+    return st.isDirectory() ? st.ino.toString() : null
+  } catch {
+    return null
+  }
+}
+
+/** Notes each project's folder identity, so a rename in Finder is recognised for sure later. */
+export function rememberFolderIdentities(names?: string[]) {
+  const registry = loadRegistry()
+  let changed = false
+  for (const [name, entry] of Object.entries<any>(registry)) {
+    if (names && !names.includes(name)) continue
+    const id = usable(entry?.path) ? folderIdentity(entry.path) : null
+    if (id && entry.folder_id !== id) {
+      registry[name] = { ...entry, folder_id: id }
+      changed = true
+    }
+  }
+  if (changed) saveRegistry(registry)
+}
+
+/**
  * Projects whose folder is gone from where DAWLab expects it, found again in
- * the same parent folder: by their own versions folder (`.dawlabproject`), or
+ * the same parent folder: first by the folder's identity on disk (a rename in
+ * Finder keeps it), then by their own versions folder (`.dawlabproject`), or
  * by the files of their newest version.
  * Returns each one's new folder; nothing is changed.
  */
@@ -142,6 +343,12 @@ export function findMovedProjects(names?: string[]): Array<{ name: string; from:
     let siblings: string[]
     try { siblings = fs.readdirSync(parent) } catch { continue }
     const candidates = siblings.map((s) => path.join(parent, s)).filter((dir) => !taken.has(dir) && isDir(dir))
+    const same = entry.folder_id ? candidates.find((dir) => folderIdentity(dir) === entry.folder_id) : undefined
+    if (same) {
+      found.push({ name, from, to: same })
+      taken.add(same)
+      continue
+    }
     // Versions kept next to the project travel with the folder; otherwise the files of its newest version tell.
     const files = entry.storage_mode === 'project' ? null : latestFiles(name)
     const matches = candidates.filter((dir) => (files
@@ -167,7 +374,7 @@ function latestFiles(name: string): string[] | null {
   const id = String(log.lastCheckout?.commitId ?? [...commits].sort(byTime).pop().commit_id)
   try {
     const { commitsDir } = getProjectStorageDirs(name)
-    return getCommitFileMap(name, id, commitsDir).map((f) => f.path)
+    return getWorkingFileMap(name, id, commitsDir).map((f) => f.path)
   } catch {
     return null
   }
@@ -181,8 +388,8 @@ function looksLike(dir: string, files: string[]): boolean {
   const top = (() => { try { return fs.readdirSync(dir) } catch { return [] } })()
   const exists = (rel: string) => {
     const [first, ...rest] = rel.split('/')
+    if (!isDawFileName(first)) return fs.existsSync(path.join(dir, rel))
     const ext = path.extname(first).toLowerCase()
-    if (!DAW_EXTENSIONS.includes(ext)) return fs.existsSync(path.join(dir, rel))
     return top.some((t) => path.extname(t).toLowerCase() === ext && fs.existsSync(path.join(dir, t, ...rest)))
   }
   const sample = files.slice(0, 400)
@@ -193,6 +400,30 @@ function looksLike(dir: string, files: string[]): boolean {
 /** Points a project at its new folder. */
 export function relinkProject(name: string, to: string) {
   const registry = loadRegistry()
-  if (!registry[name]) return
-  saveRegistry({ ...registry, [name]: { ...registry[name], path: to } })
+  const entry = registry[name]
+  if (!entry) return
+  const id = folderIdentity(to)
+  saveRegistry({ ...registry, [name]: { ...entry, path: to, ...(id ? { folder_id: id } : {}) } })
+  if (entry.storage_mode === 'project') settleVersionsFolder(name, to)
+}
+
+/**
+ * Versions kept next to the project sit in a folder named after it. A project
+ * renamed while its folder was out of reach finds them under its old name:
+ * they take the project's name now.
+ */
+function settleVersionsFolder(name: string, projectPath: string) {
+  const { commitsDir } = resolveStorageDirs('project', projectPath)
+  try {
+    const kept = fs.readdirSync(commitsDir).filter((d) => isDir(path.join(commitsDir, d)))
+    if (kept.length !== 1 || kept[0] === name) return
+    // Only when they are this project's versions: another project's are never taken over.
+    const log = loadLocalProjectLog(name)
+    const mine = new Set<string>((log?.branches ?? []).flatMap((b: any) => b.commits ?? []).map((c: any) => String(c.commit_id)))
+    if (fs.readdirSync(path.join(commitsDir, kept[0])).some((id) => mine.has(id))) {
+      fs.renameSync(path.join(commitsDir, kept[0]), path.join(commitsDir, name))
+    }
+  } catch {
+    /* no versions there (yet) */
+  }
 }

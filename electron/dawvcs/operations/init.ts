@@ -6,6 +6,7 @@ import { commitProject } from './commit'
 import crypto from 'crypto'
 import { detectDAW, getProjectFileCandidates, ProjectFileAmbiguityError } from '../core/daw-detection'
 import { resolveStorageDirs, StorageMode } from '../core/storage-location'
+import { rememberFolderIdentities } from './rename'
 
 export interface ProjectPathValidation {
   daw: string
@@ -84,6 +85,7 @@ export async function initProject(projectName: string, projectPath: string, opts
 
   saveProjectLog(projectName, log)
   registerProject(projectID, projectName, projectPath, daw, undefined, undefined, undefined, undefined, privacyFlag, undefined, storageMode)
+  rememberFolderIdentities([projectName])
 
   await commitProject(projectName, 'Initial Commit', 'main', opts.author)
 

@@ -11,10 +11,15 @@ import { getProjectStorageDirs } from '../core/storage-location'
 import { newVersionId } from '../core/version-id'
 import { rollbackProject } from './rollback'
 import { saveUnsavedWork } from './guard'
+import { projectWork } from '../core/project-work'
 
 const stamp = () => new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14)
 
-export async function makeParallelVersionMain(projectName: string, forkBranch: string, author: string) {
+export function makeParallelVersionMain(projectName: string, forkBranch: string, author: string) {
+  return projectWork(projectName, () => makeMain(projectName, forkBranch, author))
+}
+
+async function makeMain(projectName: string, forkBranch: string, author: string) {
   // The folder is about to get their version: keep yours first, or don't go on.
   const before = loadLocalProjectLog(projectName)
   const forkAuthor = (before?.branches ?? []).find((b: any) => b.name === forkBranch)?.forkOf?.author

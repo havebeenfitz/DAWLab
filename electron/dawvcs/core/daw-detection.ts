@@ -1,10 +1,9 @@
 import fs from 'fs'
 import path from 'path'
+import { DAW_FILE_EXTENSIONS } from '../../../shared/renames'
 
 export type DAW = 'Logic Pro X' | 'Ableton Live' | 'FL Studio' | 'Reaper' | 'Pro Tools' | 'Unknown'
 
-// Project file extensions for each DAW
-export const PROJECT_EXTENSIONS = ['.als', '.flp', '.logicx', '.rpp', '.ptx']
 
 // Filename fragments that indicate an autosave/backup copy rather than the real project
 const BACKUP_NAME_PATTERNS = [/autosave/i, /_bak\b/i, /-bak\b/i, /\.RPP-bak$/i]
@@ -55,7 +54,7 @@ export function countProjectFiles(projectPath: string, ignoredFiles: string[] = 
     const ignoredSet = new Set(ignoredFiles)
     const projectFiles = contents.filter(file => {
       const ext = path.extname(file).toLowerCase()
-      if (!PROJECT_EXTENSIONS.includes(ext)) return false
+      if (!DAW_FILE_EXTENSIONS.includes(ext)) return false
       if (ignoredSet.has(file)) return false
       if (isIgnorableCandidateName(file)) return false
       return true
@@ -239,7 +238,7 @@ export function detectDAW(projectPath: string): DAWDetectionResult {
 
 /**
  * Lists the real project-file candidates in a directory: DAW files/bundles
- * matching PROJECT_EXTENSIONS, minus backups/autosaves/conflict copies and
+ * matching DAW_FILE_EXTENSIONS, minus backups/autosaves/conflict copies and
  * anything the caller has explicitly ignored.
  */
 export function getProjectFileCandidates(projectPath: string, ignoredFiles: string[] = []): string[] {

@@ -20,6 +20,9 @@ import { commitExists, getCommitFileMap, getCommitPath, saveCommit } from '../da
 import { ensureCasDir, getCasPath } from '../dawvcs/core/cas'
 import { writeJsonSync } from '../dawvcs/core/fs-utils'
 import { rollbackProject } from '../dawvcs/operations/rollback'
+import { projectNamed } from '../dawvcs/operations/rename'
+import { projectWork } from '../dawvcs/core/project-work'
+import { numberedName } from '../../shared/renames'
 import {
   allCommits, isCommitId, isHash, mergeLogs, parseShareLink, toSharedLog, privateSnapshotIds,
   type CreateProjectResponse, type HubRole, type ProjectResponse, type SharedLog,
@@ -246,14 +249,17 @@ export async function shareProject(projectName: string, onProgress: SyncProgress
 }
 
 /** Pushes local versions the hub lacks, then pulls versions others added. */
-export async function syncProject(projectName: string, onProgress: SyncProgress = () => {}): Promise<SyncResult> {
-  const remote = getProjectRemote(projectName)
-  if (!remote) throw new Error(`'${projectName}' is not shared yet.`)
-  const client = new HubClient(remote.hubUrl, remote.token)
-  const counts = await syncProjectWith(projectName, client, remote.role ?? 'edit', onProgress)
-  const next = { ...remote, lastSync: new Date().toISOString() }
-  saveProjectRemote(projectName, next)
-  return { ...counts, remote: next }
+export function syncProject(projectName: string, onProgress: SyncProgress = () => {}): Promise<SyncResult> {
+  // Work in flight on the project: a rename waits for it.
+  return projectWork(projectName, async () => {
+    const remote = getProjectRemote(projectName)
+    if (!remote) throw new Error(`'${projectName}' is not shared yet.`)
+    const client = new HubClient(remote.hubUrl, remote.token)
+    const counts = await syncProjectWith(projectName, client, remote.role ?? 'edit', onProgress)
+    const next = { ...remote, lastSync: new Date().toISOString() }
+    saveProjectRemote(projectName, next)
+    return { ...counts, remote: next }
+  })
 }
 
 export interface SyncCounts {
@@ -375,9 +381,10 @@ export async function openSharedProject(
 /** Registers an empty local project for a hub project, in `parentFolder/<name>`. */
 export function createLocalProject(remoteLog: SharedLog, parentFolder: string): { projectName: string; projectPath: string; projectId: string } {
   assertSafeLog(remoteLog)
-  const registry = loadRegistry()
-  let projectName = safeName(remoteLog.name || 'Shared project')
-  for (let i = 2; registry[projectName]; i++) projectName = `${safeName(remoteLog.name)} (${i})`
+  // "hannah (2)" when this Mac already has a "hannah" (or a "Hannah": a Mac's disk doesn't tell them apart).
+  const wanted = safeName(remoteLog.name)
+  let projectName = wanted
+  for (let i = 2; projectNamed(projectName); i++) projectName = numberedName(wanted, i)
   const projectPath = path.join(parentFolder, projectName)
   if (fs.existsSync(projectPath) && fs.readdirSync(projectPath).length > 0) {
     throw new Error(`${projectPath} already exists and is not empty. Pick another folder.`)
@@ -464,7 +471,8 @@ async function pullInto(
   const moves = placementMoves(before, remoteLog)
   const local = adoptHubPlacement(before, remoteLog)
   if (moves.length) placementListener(projectName, moves)
-  saveProjectLog(projectName, mergeLogs(local, remoteLog))
+  // The hub's name for the project is not this Mac's: a rename may still wait here, or the name is taken and numbered.
+  saveProjectLog(projectName, { ...mergeLogs(local, remoteLog), name: projectName })
   return { versions: reallyNew, files: need.size }
 }
 
@@ -487,7 +495,7 @@ function fileNames(filemaps: Iterable<unknown>): Map<string, string> {
 }
 
 function safeName(name: string) {
-  const cleaned = String(name || '').replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').replace(/^[.\s]+/, '').trim().slice(0, 80)
+  const cleaned = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').replace(/^[.\s]+/, '').trim().slice(0, 80)
   return cleaned || 'Shared project'
 }
 

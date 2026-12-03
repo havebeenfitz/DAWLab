@@ -15,6 +15,10 @@ export interface ProjectInfo {
     privacy_flag?: string
     tags?: string[]
     storage_mode?: 'home' | 'project'
+    /** The folder's identity on its disk (operations/rename.ts): tells a folder renamed in Finder from one that was deleted. */
+    folder_id?: string
+    /** The folder is the user's own (they shared the project from it, or pointed DAWLab at it), not one DAWLab laid out. */
+    own_folder?: boolean
     // Project state — where the song is in its lifecycle and what's left to do.
     // Scoped to the project (not a version), so it lives in the registry.
     stage?: string

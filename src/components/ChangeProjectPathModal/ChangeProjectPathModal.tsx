@@ -7,7 +7,8 @@ interface ChangeProjectPathModalProps {
   onClose: () => void;
   currentPath: string;
   projectId: string;
-  onPathChanged: () => void;
+  /** `renamedTo`: the project took the new folder's name. */
+  onPathChanged: (renamedTo?: string) => void;
 }
 
 export const ChangeProjectPathModal: React.FC<ChangeProjectPathModalProps> = ({
@@ -85,8 +86,8 @@ export const ChangeProjectPathModal: React.FC<ChangeProjectPathModalProps> = ({
     }
 
     try {
-      await window.ipcRenderer.invoke('update-project-path', projectId, selectedPath);
-      onPathChanged();
+      const updated = await window.ipcRenderer.invoke('update-project-path', projectId, selectedPath);
+      onPathChanged(updated?.renamedTo);
       handleClose();
     } catch (err) {
       console.error('Error updating project path:', err);

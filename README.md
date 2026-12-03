@@ -58,6 +58,18 @@ For Logic Pro projects DAWLab reads the project itself, so a version says what c
 
 Click **Join shared folder...** in the sidebar and paste the code. DAWLab shows what the folder contains, then downloads its projects with their full history. A new code for a folder you are already in syncs that folder instead of joining twice.
 
+### Renaming a project
+
+Rename a project in DAWLab and everyone in the shared folder gets the new name. Only the owner and admins can. On every Mac the project's folder and its DAW file take the new name too: `snow/snow.logicx` becomes `hannah/hannah.logicx`. Nothing is downloaded again and nothing shows as changed, and older versions still compare and restore under the new file name.
+
+- A project that is open in its DAW is renamed on that Mac at the first sync after you close it.
+- A folder renamed in Finder is found again. When the owner or an admin renames a folder that carried the project's name, the project takes the new name for everyone. On other Macs the folder gets the project's name back.
+- The folder you shared a project from, or pointed DAWLab at, keeps a name you gave it yourself. Copies DAWLab downloaded always carry the project's name.
+- When a Mac already has another project with that name, its copy becomes `hannah (2)`. When another folder has the name, the copy keeps its folder. DAWLab says so either way.
+- A project folder deleted from a Mac comes back at the next sync, under the project's name today.
+- A project on a drive that isn't connected stays as it is, and follows once the drive is back.
+- A name has to work as a folder name: none of `/ \ : * ? " < > |`, and no dot at the start.
+
 ### Pull and Sync
 
 ![A shared folder syncing, with download progress](docs/screenshots/pull-progress.jpg)

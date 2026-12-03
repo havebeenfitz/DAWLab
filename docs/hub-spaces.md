@@ -54,18 +54,19 @@ All bodies are JSON. Errors that a caller without access could use to probe the 
 | GET | `/api/space/events` | member | – | `200 text/event-stream`, see [Change events](#change-events). |
 | PATCH | `/api/space` | owner/admin | `{ name }` | `{ space }` |
 | DELETE | `/api/space` | owner | – | `204`. Deletes every member token and marks the space deleted. |
-| PATCH | `/api/space/members/:memberId` | owner/admin | `{ role: "admin" \| "edit" \| "listen" }` | `{ member }`. The owner's role can't be changed. |
-| DELETE | `/api/space/members/:memberId` | owner/admin, or the member themself (leaving) | – | `204`. The owner can't remove themself; they use `DELETE /api/space`. |
+| PATCH | `/api/space/members/:memberId` | owner/admin | `{ role: "admin" \| "edit" \| "listen" }` | `{ member }`. The owner's role can't be changed. A role of `edit` or `listen` also revokes the invites that member created. |
+| DELETE | `/api/space/members/:memberId` | owner/admin, or the member themself (leaving) | – | `204`. The owner can't remove themself; they use `DELETE /api/space`. The invites that member created are revoked, so nobody gets back in with one. |
 | GET | `/api/space/invites` | owner/admin | – | `[{ id, role, expiresAt, maxUses, uses }]`. Codes are never returned again. |
 | POST | `/api/space/invites` | owner/admin | `{ role, expiresInDays?, maxUses? }` | `201 { id, code, role, expiresAt, maxUses }` |
 | DELETE | `/api/space/invites/:inviteId` | owner/admin | – | `204` |
 | POST | `/api/join` | invite code in body | `{ code, memberName }` | `200 { space, me, token }`. A bad, expired or used-up code gets the hidden 404. Rate limited per IP: 10 failures per 15 minutes, then everything is the hidden 404 until the window passes. Malformed JSON is also the hidden 404. A valid code with a bad `memberName` is `400 { error }` and doesn't use the code up. |
 | POST | `/api/invite/peek` | invite code in body | `{ code }` | `200 { space: { id, name }, role, invitedBy, projectCount, memberCount, expiresAt }` (`InvitePreview`). Doesn't use the code up. Anything else is the hidden 404; failed peeks count toward the same per-IP limit as `/api/join`. |
 | POST | `/api/space/projects` | owner/admin/edit | `{ log }` (same as the old create) | `201 { project: { id, name, daw, addedAt, addedBy } }` |
+| PATCH | `/api/space/projects/:projectId` | owner/admin | `{ name }` | `{ project, rename }`. `rename` is `{ from, to, at }`, or `null` when the name stays the same. The hub also adds it to the project log's `renames`, see [Renames](#renames). A name that can't be a file name is `400 { error }`. |
 | DELETE | `/api/space/projects/:projectId` | owner/admin | – | `204`. Removes the project from the space. |
 | * | `/api/space/projects/:projectId/...` | member | – | Same sub-routes and semantics as `/api/project/...`: `GET ''`, `PUT log`, `POST objects/missing`, `PUT\|GET\|HEAD objects/:hash`, `PUT\|GET commits/:cid/filemap`. `GET\|POST commits/:cid/comments` is a stub that answers `[]` and stores nothing, for apps older than 1.8. Write and filemap routes need owner/admin/edit. `GET ''` returns `{ role, log }`, with `role` mapped `owner` and `admin` → `edit`. |
 
-Validation: `name` (space) is trimmed, 1–100 characters; `memberName` is trimmed, 1–60 characters. Invite `expiresInDays` and `maxUses` must be whole numbers in range or are `400`. `GET /api/space/invites` lists every invite the owner hasn't revoked, expired and used-up ones included (compare `expiresAt` and `uses`/`maxUses`).
+Validation: `name` (space) is trimmed, 1–100 characters; `memberName` is trimmed, 1–60 characters. A project's new `name` is trimmed and must work as a file name: 1–120 characters, none of `/ \ : * ? " < > |` or control characters, no leading dot. Invite `expiresInDays` and `maxUses` must be whole numbers in range or are `400`. `GET /api/space/invites` lists every invite the owner hasn't revoked, expired and used-up ones included (compare `expiresAt` and `uses`/`maxUses`).
 
 Response shapes:
 
@@ -75,6 +76,18 @@ Response shapes:
 - `projects` = `[{ id, name, daw, addedAt, addedBy, updatedAt }]`, where `updatedAt` is when that project's log was last written.
 
 A project id that isn't in the caller's space is the hidden 404, exactly like a bad token.
+
+## Renames
+
+A project log carries `renames`: `[{ from, to, at }]`, oldest first, one entry per rename of the project. For a shared project only the hub adds entries, on `PATCH /api/space/projects/:projectId`, so only the owner or an admin can: `renames` in a `PUT log` body are ignored, and the hub's list is kept whatever a log from an older app or another Mac says. Each entry's `at` is later than the one before, whatever the clocks say. An app renaming a project that isn't shared adds its own entries. A pull in the app joins the hub's list with the local one.
+
+Entries come from the hub or another Mac, so apps trust nothing in them: an entry whose `from` or `to` isn't a valid project name (see Validation above; it could point outside the project folder), or whose `at` isn't an ISO time, is dropped. Names are compared in Unicode NFC.
+
+Apps use the list for the DAW file. Renaming a project renames its folder and the DAW file named after it (`snow/snow.logicx` to `hannah/hannah.logicx`) on every Mac, but versions are never rewritten: a version saved before the rename still lists `snow.logicx`. Wherever a version meets the project folder (unsaved changes, comparing, restoring) the app reads the version's top-level DAW file under today's name, by following `renames`. A Mac that hasn't followed a rename yet, because the project is open in its DAW, keeps the old file name and applies only the renames it has followed. Uploads and downloads use the stored names.
+
+On each Mac the folder follows like this: a copy the app laid out always carries the project's name; a folder of the user's own (they shared the project from it, or pointed the app at it; the app remembers which, also after they are removed and invited again) follows only while it carries the project's name. A folder is never renamed over another folder, and never when it is a disk, the home folder or one of the folders macOS keeps in it (Music, Documents...), holds another project or is inside one.
+
+A rename never happens under other work on the project: it waits for a running sync of the shared folder, and for a save or a restore in flight. A project on a drive that isn't connected keeps its name and folder until the drive is back. A folder deleted from a Mac is laid out again under the project's current name, and a rename cut short (the app was closed in the middle) is finished at the next start or sync.
 
 ## Change events
 

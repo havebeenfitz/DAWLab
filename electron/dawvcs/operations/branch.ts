@@ -6,15 +6,20 @@ import { getAllFiles } from '../core/fs-utils'
 import { FileMapEntry } from '../types'
 import { getProjectPath } from '../core/registry'
 import { getProjectStorageDirs } from '../core/storage-location'
+import { projectWork } from '../core/project-work'
 
 const VALID_BRANCH_NAME = /^[a-zA-Z0-9_ \-'/]+$/
 
-export async function createBranch(
+export function createBranch(
   projectName: string,
   newBranch: string,
   fromCommit?: string,
   author?: string
 ) {
+  return projectWork(projectName, () => addBranch(projectName, newBranch, fromCommit, author))
+}
+
+async function addBranch(projectName: string, newBranch: string, fromCommit?: string, author?: string) {
   if (!newBranch || newBranch.trim() === '') throw new Error('Branch name cannot be empty')
   if (!VALID_BRANCH_NAME.test(newBranch)) {
     throw new Error(`Branch name '${newBranch}' contains invalid characters. Only alphanumeric characters, spaces, hyphens, underscores, apostrophes, and slashes are allowed.`)

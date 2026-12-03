@@ -19,7 +19,15 @@ import { getProjectStorageDirs } from '../dawvcs/core/storage-location'
 import { commitExists } from '../dawvcs/core/commits'
 import { writeJsonSync } from '../dawvcs/core/fs-utils'
 import { isPreviewFolder } from '../dawvcs/operations/scan'
-import { renameProject, findMovedProjects, relinkProject, checkProjectName } from '../dawvcs/operations/rename'
+import {
+  renameProject, findMovedProjects, relinkProject, checkProjectName, rememberFolderIdentities, recordRename, projectNamed,
+  applyDawFileRenames, dawFileRenamePlan, finishInterruptedRenames, folderOffline, folderRenameBlocker, setOwnFolder, isOwnFolder,
+  type FolderRename,
+} from '../dawvcs/operations/rename'
+import { nextRename, numberedName, projectNameProblem, type ProjectRename } from '../../shared/renames'
+import { dawHoldingProject } from '../dawvcs/operations/guard'
+import { projectIdle } from '../dawvcs/core/project-work'
+import { stopDraftWatch } from '../watchers/draftWatcher'
 import { renameParallelPreview } from '../dawvcs/operations/parallel-preview'
 import {
   allCommits, parseFullInvite, buildFullInvite, parseJoinLink, toSharedLog,
@@ -52,6 +60,15 @@ export interface LocalSpace {
   ignoredProjects?: string[]
 }
 
+export interface RenamedProject {
+  from: string
+  to: string
+  /** The folder on this Mac was renamed too. */
+  folderRenamed: boolean
+  /** Why the folder kept its name although it should have followed. */
+  folderKept?: string
+}
+
 export interface SpaceSyncResult {
   folderId: string
   pushedVersions: number
@@ -62,8 +79,18 @@ export interface SpaceSyncResult {
   uploadedProjects: string[]
   /** Projects the owner deleted from the server: kept on this Mac, outside the folder. */
   removedProjects: string[]
-  /** Projects renamed since the last sync, here or by the owner. */
-  renamedProjects: Array<{ from: string; to: string }>
+  /** Projects renamed since the last sync, here or by the owner or an admin. */
+  renamedProjects: RenamedProject[]
+  /** Folders renamed to match their project's name (the name itself didn't change). */
+  renamedFolders: Array<{ project: string; from: string }>
+  /** Renames that wait until the project is closed in its DAW. */
+  waitingRenames: Array<{ from: string; to: string; app: string }>
+  /** Projects whose folder was deleted from this Mac, laid out again under their current name. */
+  restoredProjects: string[]
+  /** Deleted folders that couldn't be laid out again: another folder already has the project's name. */
+  missingFolders: string[]
+  /** Projects on a drive that isn't connected: left as they are until it is. */
+  offlineProjects: string[]
   failed: Array<{ project: string; error: string }>
   space: LocalSpace
 }
@@ -198,7 +225,7 @@ export async function syncSpace(folderId: string, onProgress: SyncProgress = () 
     const remote = await call<SpaceResponse>(space, '/space')
     space = { ...space, name: remote.space.name, role: remote.me.role, members: remote.members }
 
-    const result: SpaceSyncResult = { folderId, pushedVersions: 0, pulledVersions: 0, addedProjects: [], uploadedProjects: [], removedProjects: [], renamedProjects: [], failed: [], space }
+    const result: SpaceSyncResult = { folderId, pushedVersions: 0, pulledVersions: 0, addedProjects: [], uploadedProjects: [], removedProjects: [], renamedProjects: [], renamedFolders: [], waitingRenames: [], restoredProjects: [], missingFolders: [], offlineProjects: [], failed: [], space }
     space = await followRenames(space, remote.projects, result)
     space = await linkKeptCopies(space, remote.projects)
     space = dropDeletedProjects(space, remote.projects, result)
@@ -209,19 +236,14 @@ export async function syncSpace(folderId: string, onProgress: SyncProgress = () 
       if (isPreviewFolder(projectName) || !loadLocalProjectLog(projectName)) continue
       onProgress(`Syncing ${projectName}...`)
       try {
-        const counts = await syncProjectWith(projectName, projectClient(space, projectId), writeRole(space.role), onProgress)
-        result.pushedVersions += counts.pushed
-        result.pulledVersions += counts.pulled
-        // A listener made a collaborator has versions but no files yet: lay out the newest.
-        const projectPath = getProjectPath(projectName)
-        if (writeRole(space.role) === 'edit' && projectPath && isEmptyWorkingCopy(projectPath)) {
-          await checkOutLatest(projectName, projectPath, 'edit', onProgress)
-        }
+        await syncOneProject(space, projectId, projectName, onProgress, result)
       } catch (err) {
         result.failed.push({ project: projectName, error: messageOf(err) })
       }
     }
 
+    // Folders laid out just now are known by their identity too, should they be renamed before the next sync.
+    rememberFolderIdentities(Object.values(space.projects))
     space = { ...space, lastSync: new Date().toISOString(), lastError: describeFailures(result.failed), accessClosed: undefined }
     writeSpace(space)
     return { ...result, space }
@@ -262,40 +284,81 @@ async function linkKeptCopies(space: LocalSpace, remoteProjects: SpaceProject[])
 
 /**
  * Keeps names and folders in step before anything is synced:
- * 1. A project folder renamed or moved in Finder is found again by its
- *    versions folder. When the owner renamed it, the project takes the
- *    folder's name, on the server too. Others keep the server's name.
- * 2. A project the owner renamed (on another Mac) is renamed here, with its
- *    folder and DAW file when they carry the old name.
+ * 1. A project folder renamed or moved in Finder is found again (by its
+ *    identity on disk, its versions folder or its files). When the owner or
+ *    an admin renamed a folder that carried the project's name, the project
+ *    takes the folder's new name, on the server too, unless it was renamed
+ *    there meanwhile: then the server's name stands.
+ * 2. A project renamed on the server is renamed here, with its folder (see
+ *    folderRule). A copy DAWLab laid out always carries the project's name,
+ *    so a member's folder renamed in Finder gets the project's name back.
+ *    The DAW file follows once the project's log has the rename.
  * `remoteProjects` is updated in place with renames made here.
  */
 async function followRenames(space: LocalSpace, remoteProjects: SpaceProject[], result: SpaceSyncResult): Promise<LocalSpace> {
   let projects = { ...space.projects }
+  // A rename cut short (DAWLab was closed in the middle of it) is finished first.
+  for (const done of finishRenames(Object.values(projects))) {
+    const id = Object.keys(projects).find((k) => projects[k] === done.from)
+    if (id) projects = { ...projects, [id]: done.to }
+  }
   const byLocalName = new Map(Object.entries(projects).map(([id, name]) => [name, id]))
+  noteOwnFolders({ ...space, projects }, remoteProjects)
+  rememberFolderIdentities([...byLocalName.keys()])
   for (const moved of findMovedProjects([...byLocalName.keys()])) {
     relinkProject(moved.name, moved.to)
     const folderName = path.basename(moved.to)
-    if (!canManage(space.role) || folderName === moved.name) continue
+    // Only a folder that carried the project's name gives it its new one: a folder you named otherwise is just a folder.
+    if (!canManage(space.role) || folderName === moved.name || path.basename(moved.from) !== moved.name) continue
     const id = byLocalName.get(moved.name)!
+    const remote = remoteProjects.find((p) => p.id === id)
+    // Renamed on the server since this Mac last looked: that name stands, the folder's doesn't override it.
+    if (!remote || remote.name !== moved.name) continue
     try {
-      checkProjectName(folderName)
-      await call(space, `/space/projects/${encodeURIComponent(id)}`, 'PATCH', { name: folderName })
-      const remote = remoteProjects.find((p) => p.id === id)
-      if (remote) remote.name = folderName
+      const name = checkProjectName(folderName)
+      await call(space, `/space/projects/${encodeURIComponent(id)}`, 'PATCH', { name })
+      remote.name = name
     } catch (err) {
       result.failed.push({ project: moved.name, error: `Renamed to “${folderName}” in Finder, but the server kept the old name: ${messageOf(err)}` })
     }
   }
   for (const remote of remoteProjects) {
     const local = projects[remote.id]
-    if (!local || local === remote.name || isPreviewFolder(remote.name) || !loadLocalProjectLog(local)) continue
+    if (!local || isPreviewFolder(remote.name) || !loadLocalProjectLog(local)) continue
+    const wanted = remote.name.normalize('NFC')
+    // A name that can't be a folder's (an older DAWLab allowed some): this copy keeps the name it was given.
+    if (projectNameProblem(wanted)) continue
+    const projectPath = getProjectPath(local)
+    // On a drive that isn't connected: left as it is, and renamed once the drive is back (syncOneProject says so).
+    if (projectPath && folderOffline(projectPath)) continue
+    const folder = folderRule(local)
+    const name = freeName(wanted, local)
+    const folderOff = folder === 'follow' && !!projectPath && fs.existsSync(projectPath) && path.basename(projectPath) !== name
+    if (local === name && !folderOff) continue
+    // Only its folder is off, and can't take the name (said when the project was renamed): nothing to do.
+    if (local === name && folderRenameBlocker(projectPath!, name, local)) continue
+    // Never move a project out from under its DAW: it waits for the next sync after it is closed.
+    const app = await dawHoldingProject(local)
+    if (app) {
+      result.waitingRenames.push({ from: local, to: name, app })
+      continue
+    }
     try {
-      renameLocalCopy(local, remote.name)
-      projects = { ...projects, [remote.id]: remote.name }
-      writeSpace({ ...space, projects })
-      result.renamedProjects.push({ from: local, to: remote.name })
+      // A save or a restore in flight finishes under the name it started with.
+      await projectIdle(local)
+      const renamed = renameLocalCopy(local, name, folder)
+      if (renamed.name !== local) {
+        projects = { ...projects, [remote.id]: renamed.name }
+        writeSpace({ ...space, projects })
+        result.renamedProjects.push({
+          from: local, to: renamed.name, folderRenamed: renamed.folderRenamed,
+          ...(renamed.folderKept ? { folderKept: renamed.folderKept } : {}),
+        })
+      } else if (renamed.folderRenamed) {
+        result.renamedFolders.push({ project: local, from: path.basename(projectPath!) })
+      }
     } catch (err) {
-      result.failed.push({ project: local, error: `Couldn't rename it to “${remote.name}”: ${messageOf(err)}` })
+      result.failed.push({ project: local, error: `Couldn't rename it to “${name}”: ${messageOf(err)}` })
     }
   }
   const next = { ...space, projects }
@@ -303,36 +366,124 @@ async function followRenames(space: LocalSpace, remoteProjects: SpaceProject[], 
   return next
 }
 
-/** Renames a project on this Mac, with its folder when it carries the old name. */
-function renameLocalCopy(oldName: string, newName: string) {
-  const renamed = renameProject(oldName, newName, { renameFolder: true })
+/**
+ * How a project's folder on this Mac follows its name. A copy DAWLab laid out
+ * always carries the project's name. A folder of your own (you shared the
+ * project from it, or pointed DAWLab at it) follows only while it carries the
+ * project's name: what you call it otherwise is your choice.
+ */
+const folderRule = (projectName: string): FolderRename => (isOwnFolder(projectName) ? 'if-named-after' : 'follow')
+
+/**
+ * Projects you added to the shared folder were shared from folders of your own.
+ * Noted on this Mac, so it still holds after you leave and are invited again
+ * (the server then knows you as a new member).
+ */
+function noteOwnFolders(space: LocalSpace, remoteProjects: SpaceProject[]) {
+  for (const remote of remoteProjects) {
+    const local = space.projects[remote.id]
+    if (local && remote.addedBy === space.memberId) setOwnFolder(local, true)
+  }
+}
+
+/**
+ * Finishes renames that were cut short (DAWLab was closed in the middle of
+ * one), with everything that goes by the project's name. Returns what was finished.
+ */
+export function finishRenames(names?: string[]): Array<{ from: string; to: string }> {
+  const finished = finishInterruptedRenames(names)
+  for (const { from, to } of finished) {
+    renameProjectRemote(from, to)
+    renameParallelPreview(from, to)
+    for (const space of listLocalSpaces()) {
+      const id = Object.keys(space.projects).find((k) => space.projects[k] === from)
+      if (id) writeSpace({ ...space, projects: { ...space.projects, [id]: to } })
+    }
+  }
+  return finished
+}
+
+/** `name`, or `name (2)`, `name (3)`... when another project on this Mac already has it. */
+function freeName(name: string, current: string): string {
+  let candidate = name
+  for (let i = 2; projectNamed(candidate, current); i++) candidate = numberedName(name, i)
+  return candidate
+}
+
+/** Renames a project on this Mac, and its folder as `folder` says. Nothing may be in flight on it (projectIdle). */
+function renameLocalCopy(oldName: string, newName: string, folder: FolderRename, record: ProjectRename | null = null) {
+  const renamed = renameProject(oldName, newName, { folder, record })
+  if (renamed.name !== oldName) stopDraftWatch(oldName) // the page watching it opens again under the new name
   renameProjectRemote(oldName, renamed.name)
   renameParallelPreview(oldName, renamed.name)
   return renamed
 }
 
 /**
- * Renames a project, with its folder and DAW file when they carry its name.
- * In a shared folder only the owner may, and everyone gets the new name.
+ * Renames a project, with its folder when it carries the project's name (for a
+ * shared copy DAWLab laid out, always). In a shared folder only the owner or
+ * an admin may, and everyone gets the new name. `fromFinder`: the name comes
+ * from a folder renamed in Finder, not typed in DAWLab, so it never overrides
+ * a rename made on the server meanwhile.
  */
-export async function renameAnyProject(projectName: string, newName: string) {
+export async function renameAnyProject(projectName: string, newName: string, opts: { fromFinder?: boolean } = {}) {
   const name = checkProjectName(newName)
   const found = findSharedProject(projectName)
-  if (found) {
-    const { space, projectId } = found
-    if (!canManage(space.role)) throw new Error('Only the owner or an admin of the shared folder can rename its projects.')
-    const renamed = renameLocalCopy(projectName, name)
-    try {
-      await call(space, `/space/projects/${encodeURIComponent(projectId)}`, 'PATCH', { name: renamed.name })
-    } catch (err) {
-      renameLocalCopy(renamed.name, projectName) // the server said no: put it back as it was
-      throw err
-    }
-    const latest = getLocalSpace(space.folderId) ?? space
-    writeSpace({ ...latest, projects: { ...latest.projects, [projectId]: renamed.name } })
+  if (!found) {
+    await projectIdle(projectName)
+    const record = name === projectName ? null : nextRename(loadLocalProjectLog(projectName)?.renames, projectName, name)
+    const renamed = renameLocalCopy(projectName, name, 'if-named-after', record)
+    await followDawFileRenamesNow(renamed.name)
     return renamed
   }
-  return renameLocalCopy(projectName, name)
+  const { space, projectId } = found
+  if (!canManage(space.role)) throw new Error('Only the owner or an admin of the shared folder can rename its projects.')
+  const other = name === projectName ? null : projectNamed(name, projectName)
+  if (other) throw new Error(`There is already a project named “${other}”.`)
+  const remote = (await call<SpaceResponse>(space, '/space')).projects.find((p) => p.id === projectId)
+  if (!remote) throw new Error(`“${projectName}” is no longer in the shared folder.`)
+  if (opts.fromFinder && remote.name !== projectName) throw new Error(`“${projectName}” was renamed to “${remote.name}” on the server meanwhile.`)
+  noteOwnFolders(space, [remote])
+  await projectIdle(projectName)
+  const renamed = renameLocalCopy(projectName, name, folderRule(projectName))
+  let answer: { rename?: ProjectRename | null }
+  try {
+    answer = await call(space, `/space/projects/${encodeURIComponent(projectId)}`, 'PATCH', { name: renamed.name })
+  } catch (err) {
+    // The server said no: put this Mac back as it was.
+    await projectIdle(renamed.name)
+    renameLocalCopy(renamed.name, projectName, renamed.folderRenamed ? 'follow' : 'keep')
+    throw err
+  }
+  const latest = getLocalSpace(space.folderId) ?? space
+  writeSpace({ ...latest, projects: { ...latest.projects, [projectId]: renamed.name } })
+  // Only the server records a shared project's renames, so every Mac maps the same file names.
+  // (A server from before renames were recorded sends none: the DAW file then keeps its name, here as everywhere.)
+  if (answer?.rename) recordRename(renamed.name, answer.rename)
+  await followDawFileRenamesNow(renamed.name)
+  return renamed
+}
+
+/**
+ * Gives the DAW file the project's name, as its log's renames say. Not while
+ * the DAW has the project open (`app` says which), and not under a save or a
+ * restore in flight. `failed` says what couldn't be renamed.
+ */
+async function settleDawFile(projectName: string): Promise<{ app: string | null; failed: string[] }> {
+  if (!dawFileRenamePlan(projectName).length) return { app: null, failed: [] }
+  const app = await dawHoldingProject(projectName)
+  if (app) return { app, failed: [] }
+  await projectIdle(projectName)
+  return { app: null, failed: applyDawFileRenames(projectName).failed }
+}
+
+/**
+ * Right after a rename, and whenever the project is opened: the DAW file takes
+ * the project's name unless the DAW has it open. What can't be renamed now is
+ * tried again the next time.
+ */
+export async function followDawFileRenamesNow(projectName: string) {
+  for (const problem of (await settleDawFile(projectName)).failed) console.warn(`[rename] ${projectName}: ${problem}`)
 }
 
 /**
@@ -392,6 +543,7 @@ async function uploadNewLocalProjects(
       writeSpace({ ...space, projects })
       // You shared it on its own before folders existed; from now on it travels with the folder.
       if (remote) removeProjectRemote(name)
+      setOwnFolder(name, true)
       result.uploadedProjects.push(name)
     } catch (err) {
       result.failed.push({ project: name, error: messageOf(err) })
@@ -449,9 +601,73 @@ async function dropRemotePreview(space: LocalSpace, project: SpaceProject, proje
   return rest
 }
 
+/**
+ * One project of a shared folder: its versions both ways, then its folder.
+ * Where the folder belongs is settled before anything is written, because
+ * versions kept next to the project would bring the old folder back:
+ * - deleted from this Mac: it is laid out again under the project's name
+ *   today, never under an old one;
+ * - on a drive that isn't connected: left as it is until the drive is back.
+ */
+async function syncOneProject(
+  space: LocalSpace, projectId: string, projectName: string, onProgress: SyncProgress, result: SpaceSyncResult,
+) {
+  const role = writeRole(space.role)
+  const registered = getProjectPath(projectName)
+  let folder = registered && registered !== 'NA' && registered !== '/' ? registered : null
+  // With versions kept next to the project, no folder means nowhere to put versions either.
+  const besideProject = getProjectStorageDirs(projectName).mode === 'project'
+  let restoring = false
+  if (folder && !fs.existsSync(folder)) {
+    if (folderOffline(folder)) {
+      result.offlineProjects.push(projectName)
+      if (besideProject) return
+      folder = null
+    } else if (role === 'edit') {
+      const fresh = path.join(path.dirname(folder), projectName)
+      if (fresh !== folder && fs.existsSync(fresh) && !isEmptyWorkingCopy(fresh)) {
+        result.missingFolders.push(projectName)
+        if (besideProject) return
+        folder = null
+      } else {
+        restoring = wasLaidOut(projectName)
+        if (fresh !== folder) relinkProject(projectName, fresh)
+        folder = fresh
+      }
+    }
+  }
+
+  const counts = await syncProjectWith(projectName, projectClient(space, projectId), role, onProgress)
+  result.pushedVersions += counts.pushed
+  result.pulledVersions += counts.pulled
+  if (!folder) return
+  // A folder that was deleted, or a listener made a collaborator: lay out the newest version.
+  if (role === 'edit' && isEmptyWorkingCopy(folder)) {
+    await checkOutLatest(projectName, folder, 'edit', onProgress)
+    if (restoring) result.restoredProjects.push(projectName)
+  }
+  await followDawFileRenames(projectName, result)
+}
+
+/**
+ * The project had its folder on this Mac at some point (DAWLab saw it, or
+ * laid a version out into it). A listener's copy promoted to collaborator has
+ * none yet: its first layout isn't a folder coming back.
+ */
+function wasLaidOut(projectName: string): boolean {
+  return !!loadRegistry()[projectName]?.folder_id || !!loadLocalProjectLog(projectName)?.lastCheckout
+}
+
+/** The DAW file takes the project's name once the log has the rename, unless the DAW has the project open. */
+async function followDawFileRenames(projectName: string, result: SpaceSyncResult) {
+  const { app, failed } = await settleDawFile(projectName)
+  if (app) result.waitingRenames.push({ from: projectName, to: projectName, app })
+  for (const error of failed) result.failed.push({ project: projectName, error })
+}
+
 /** True when a project folder holds no files of its own (DAWLab's storage folder doesn't count). */
 export function isEmptyWorkingCopy(projectPath: string): boolean {
-  // A folder that isn't there counts as emptied: the sync looks for a renamed or moved one first (followRenames).
+  // A folder that isn't there counts as empty: callers check wasLaidOut first.
   try {
     return fs.readdirSync(projectPath).every((n) => n === '.dawlabproject' || n === '.DS_Store')
   } catch {
@@ -586,8 +802,12 @@ export interface ProjectSyncResult {
  */
 export async function syncSharedProject(projectName: string, onProgress: SyncProgress = () => {}): Promise<ProjectSyncResult> {
   const found = findSharedProject(projectName)
-  if (!found) {
-    const space = getSpaceForProject(projectName)
+  const folder = getProjectPath(projectName)
+  // A folder that is gone is found or laid out again by a folder sync, which knows where it belongs.
+  const folderGone = !!found && writeRole(found.space.role) === 'edit'
+    && !!folder && folder !== 'NA' && folder !== '/' && !fs.existsSync(folder)
+  if (!found || folderGone) {
+    const space = found?.space ?? getSpaceForProject(projectName)
     if (!space) throw new Error(`'${projectName}' is not in a shared folder.`)
     const r = await syncSpace(space.folderId, onProgress)
     return { pulledVersions: r.pulledVersions, pushedVersions: r.pushedVersions }

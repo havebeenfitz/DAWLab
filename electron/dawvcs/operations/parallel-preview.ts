@@ -12,6 +12,7 @@ import { getUserDir } from '../core/constants'
 import { writeJsonSync } from '../core/fs-utils'
 import type { TrashFn } from '../core/trash'
 import { rollbackProject } from './rollback'
+import { projectWork } from '../core/project-work'
 
 export interface ParallelPreview {
   projectName: string
@@ -47,7 +48,11 @@ export function getParallelPreview(projectName: string): ParallelPreview | null 
 const safe = (s: string) => String(s || '').replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').trim().slice(0, 60) || 'someone'
 
 /** Lays the newest version of `branch` out next to the project. Replaces an open preview of the same project. */
-export async function startParallelPreview(projectName: string, branch: string, trash: TrashFn): Promise<ParallelPreview> {
+export function startParallelPreview(projectName: string, branch: string, trash: TrashFn): Promise<ParallelPreview> {
+  return projectWork(projectName, () => layOutPreview(projectName, branch, trash))
+}
+
+async function layOutPreview(projectName: string, branch: string, trash: TrashFn): Promise<ParallelPreview> {
   const log = loadLocalProjectLog(projectName)
   if (!log) throw new Error(`Project '${projectName}' not found`)
   const fork = (log.branches ?? []).find((b: any) => b.name === branch)
@@ -89,7 +94,11 @@ export function renameParallelPreview(oldName: string, newName: string) {
 }
 
 /** Closes the preview: its folder goes to the Trash. Your project folder is never touched. */
-export async function endParallelPreview(projectName: string, trash: TrashFn): Promise<void> {
+export function endParallelPreview(projectName: string, trash: TrashFn): Promise<void> {
+  return projectWork(projectName, () => trashPreview(projectName, trash))
+}
+
+async function trashPreview(projectName: string, trash: TrashFn): Promise<void> {
   const all = readAll()
   const p = all[projectName]
   if (!p) return

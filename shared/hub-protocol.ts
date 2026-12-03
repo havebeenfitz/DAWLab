@@ -11,6 +11,7 @@
  * Keep this file dependency-free: it is imported by the Electron main process
  * and run directly by Node (type stripping) on the server.
  */
+import { cleanRenames, mergeRenames, type ProjectRename } from './renames.ts'
 
 export type HubRole = 'edit' | 'listen'
 
@@ -79,6 +80,8 @@ export interface SharedLog {
   metadata?: unknown
   primaryFile?: string | null
   ignoredFiles?: string[]
+  /** Every rename of the project, oldest first (see shared/renames.ts). */
+  renames?: ProjectRename[]
   branches: SharedBranch[]
 }
 
@@ -96,7 +99,7 @@ export interface CreateProjectResponse {
 }
 
 export const SHARED_LOG_FIELDS = [
-  'id', 'name', 'daw', 'description', 'bpm', 'key', 'metadata', 'primaryFile', 'ignoredFiles',
+  'id', 'name', 'daw', 'description', 'bpm', 'key', 'metadata', 'primaryFile', 'ignoredFiles', 'renames',
 ] as const
 
 const HASH_RE = /^[a-f0-9]{64}$/
@@ -105,7 +108,6 @@ const COMMIT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 export const isHash = (value: unknown): value is string => typeof value === 'string' && HASH_RE.test(value)
 export const isCommitId = (value: unknown): value is string => typeof value === 'string' && COMMIT_ID_RE.test(value)
 
-/** Strips a local project log down to what is safe and useful to share. */
 /**
  * Versions DAWLab saved on its own before a switch ("Unsaved work before …")
  * stay on this Mac until you build on one: save on top of it, or make it main.
@@ -125,10 +127,15 @@ export function privateSnapshotIds(log: any): Set<string> {
   return priv
 }
 
+/** Strips a local project log down to what is safe and useful to share. */
 export function toSharedLog(log: any): SharedLog {
   const out: any = {}
   for (const field of SHARED_LOG_FIELDS) {
     if (log?.[field] !== undefined) out[field] = log[field]
+  }
+  if (out.renames !== undefined) {
+    out.renames = cleanRenames(out.renames)
+    if (!out.renames.length) delete out.renames
   }
   const hidden = privateSnapshotIds(log)
   out.branches = (log?.branches ?? []).map((b: any) => ({
@@ -159,14 +166,19 @@ export function toSharedLog(log: any): SharedLog {
  * name and commits by id: nothing is ever dropped, so a sync can't lose a
  * version. For a commit both sides know, fields `incoming` sets win (e.g. a
  * newly attached preview or edited tags). Shared top-level fields from
- * `incoming` win; any other field of `base` (local-only state) is kept.
+ * `incoming` win, except `renames`, which both sides add up; any other field
+ * of `base` (local-only state) is kept.
  */
 export function mergeLogs<T extends { branches?: any[] }>(base: T, incoming: SharedLog): T {
   const merged: any = { ...base }
   for (const field of SHARED_LOG_FIELDS) {
     if (field === 'id' && merged.id) continue
+    if (field === 'renames') continue
     if (incoming[field] !== undefined) merged[field] = incoming[field]
   }
+  // Renames are never dropped: a log from a Mac that hasn't seen one yet keeps it.
+  const renames = mergeRenames((base as any).renames, incoming.renames)
+  if (renames.length) merged.renames = renames
 
   const branches: any[] = (base.branches ?? []).map((b: any) => ({ ...b, commits: [...(b.commits ?? [])] }))
   for (const inBranch of incoming.branches ?? []) {

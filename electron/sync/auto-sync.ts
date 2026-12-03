@@ -23,7 +23,7 @@ export interface SyncStatus {
   looping?: boolean
   /** Automatic syncs of this folder were stopped by hand until "Sync now" (or the next start of DAWLab). */
   paused?: boolean
-  result?: Pick<SpaceSyncResult, 'pushedVersions' | 'pulledVersions' | 'addedProjects' | 'uploadedProjects' | 'removedProjects' | 'renamedProjects' | 'failed'>
+  result?: Pick<SpaceSyncResult, 'pushedVersions' | 'pulledVersions' | 'addedProjects' | 'uploadedProjects' | 'removedProjects' | 'renamedProjects' | 'renamedFolders' | 'waitingRenames' | 'restoredProjects' | 'missingFolders' | 'offlineProjects' | 'failed'>
 }
 
 type Emit = (status: SyncStatus) => void
@@ -175,17 +175,27 @@ export function requestProjectSync(projectName: string) {
  * Syncs one project of a shared folder now. Waits for a folder sync that is
  * already running, so the two never write the same project at once.
  */
-export async function requestSharedProjectSync(projectName: string, onProgress?: (m: string) => void): Promise<ProjectSyncResult> {
-  const folderId = getSpaceForProject(projectName)?.folderId
-  const busy = folderId ? running.get(folderId) : undefined
-  if (busy) await busy.catch(() => null)
-  const job = syncSharedProject(projectName, onProgress)
-  if (folderId) {
-    const tracked = job.then(() => null, () => null)
-    running.set(folderId, tracked)
-    tracked.finally(() => { if (running.get(folderId) === tracked) running.delete(folderId) })
+export function requestSharedProjectSync(projectName: string, onProgress?: (m: string) => void): Promise<ProjectSyncResult> {
+  return whileFolderIdle(getSpaceForProject(projectName)?.folderId, () => syncSharedProject(projectName, onProgress))
+}
+
+/**
+ * Runs `job` while no sync of the folder is running, and holds the folder's
+ * syncs back until it is done (one asked for meanwhile runs right after). For
+ * work that must not happen under a sync: a rename, a project given another folder.
+ */
+export async function whileFolderIdle<T>(folderId: string | undefined, job: () => Promise<T>): Promise<T> {
+  if (!folderId) return job()
+  for (let busy = running.get(folderId); busy; busy = running.get(folderId)) await busy.catch(() => null)
+  const work = (async () => job())()
+  const tracked = work.then(() => null, () => null)
+  running.set(folderId, tracked)
+  try {
+    return await work
+  } finally {
+    if (running.get(folderId) === tracked) running.delete(folderId)
+    if (again.delete(folderId)) void requestSpaceSync(folderId)
   }
-  return job
 }
 
 export function requestSpaceSync(folderId: string, manual = false): Promise<SpaceSyncResult | null> {
@@ -235,6 +245,11 @@ async function runSync(folderId: string): Promise<SpaceSyncResult | null> {
         uploadedProjects: result.uploadedProjects,
         removedProjects: result.removedProjects,
         renamedProjects: result.renamedProjects,
+        renamedFolders: result.renamedFolders,
+        waitingRenames: result.waitingRenames,
+        restoredProjects: result.restoredProjects,
+        missingFolders: result.missingFolders,
+        offlineProjects: result.offlineProjects,
         failed: result.failed,
       },
     })

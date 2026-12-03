@@ -17,6 +17,7 @@ import { isMemberToken, keys, type MemberRecord, type SpaceMetaRecord, type Toke
 import { createInviteStore } from './invites.ts'
 import { createSpaceStore, toMe, toMember, toSpaceInfo, toSpaceProject } from './space-store.ts'
 import { parseLog, unchangedLogWrites, type Authorize, type createProjectRoutes } from './project-routes.ts'
+import { projectNameProblem } from '../../shared/renames.ts'
 import type { EventBus } from './events.ts'
 
 interface SpaceOptions {
@@ -140,11 +141,16 @@ export function createSpaceRoutes(opts: SpaceOptions) {
       requireManager(c)
       const role = (await readJson(req))?.role
       if (!ASSIGNABLE_ROLES.includes(role)) throw new HttpError(400, 'Role must be admin, edit or listen')
-      return send(res, 200, { member: toMember(await store.setRole(c.space.id, memberId, role)) })
+      const member = await store.setRole(c.space.id, memberId, role)
+      // Someone who may no longer invite: the invites they made stop working too.
+      if (!canManage(role)) await invites.removeBy(c.space.id, memberId)
+      return send(res, 200, { member: toMember(member) })
     }
     if (method === 'DELETE') {
       if (c.member.id !== memberId) requireManager(c)
       await store.removeMember(c.space.id, memberId)
+      // Nobody gets back in with an invite the removed person made.
+      await invites.removeBy(c.space.id, memberId)
       return send(res, 204)
     }
     throw HIDDEN
@@ -195,12 +201,13 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     if (rest.length === 1 && req.method === 'PATCH') {
       if (!(await store.projects(c.space.id)).some((p) => p.id === projectId)) throw HIDDEN
       requireManager(c)
-      const name = displayName((await readJson(req))?.name, 'Project name', 120)
-      if (/[\\/:*?"<>|\p{Cc}]/u.test(name) || name.startsWith('.')) throw new HttpError(400, 'That name can’t be used for a folder')
-      await projectRoutes.rename(projectId, name)
+      const name = displayName((await readJson(req))?.name, 'Project name', 120).normalize('NFC')
+      const problem = projectNameProblem(name)
+      if (problem) throw new HttpError(400, problem)
+      const rename = await projectRoutes.rename(projectId, name)
       await store.renameProject(c.space.id, projectId, name)
       const project = (await store.listProjects(c.space.id)).find((p) => p.id === projectId)
-      return send(res, 200, { project })
+      return send(res, 200, { project, rename })
     }
     return projectRoutes.handle(rest.slice(1), projectAuthorizer(c, projectId), req, res)
   }

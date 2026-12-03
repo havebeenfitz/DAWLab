@@ -78,6 +78,12 @@ export function loadLocalProjectLog(projectName: string, projectId?: string): an
   if (fs.existsSync(fileInfo.legacyPath)) {
     return withLogDefaults(JSON.parse(fs.readFileSync(fileInfo.legacyPath, "utf8")));
   }
+  // A rename cut short left the log under the other name: it is still this project's.
+  const stranded = strandedLogName(projectName, effectiveId);
+  if (stranded) {
+    const file = getLogFilePath(stranded, effectiveId).newPath;
+    if (file) return withLogDefaults(JSON.parse(fs.readFileSync(file, "utf8")));
+  }
   return null;
 }
 
@@ -105,6 +111,47 @@ export function deleteProjectLog(projectName: string, projectId?: string) {
   const fileInfo = getLogFilePath(projectName, projectId);
   if (fileInfo.newPath && fs.existsSync(fileInfo.newPath)) fs.unlinkSync(fileInfo.newPath);
   if (fs.existsSync(fileInfo.legacyPath)) fs.unlinkSync(fileInfo.legacyPath);
+}
+
+/**
+ * Moves a project's log to a new name, with `log` as its content. A move, not a
+ * copy and a delete: when only the case changes ("snow" to "Snow"), both names
+ * are one file on a Mac's disk. The content is written first, so a failure
+ * leaves the log where it was.
+ */
+export function moveProjectLog(oldName: string, newName: string, log: any) {
+  const from = getLogFilePath(oldName, log.id);
+  const to = getLogFilePath(newName, log.id);
+  const target = to.newPath || to.legacyPath;
+  if (fs.existsSync(from.usePath)) {
+    writeJsonSync(from.usePath, log);
+    fs.renameSync(from.usePath, target);
+  } else {
+    writeJsonSync(target, log);
+  }
+  if (from.usePath !== from.legacyPath && fs.existsSync(from.legacyPath)) fs.unlinkSync(from.legacyPath);
+}
+
+/**
+ * The name a project's log file carries when it isn't the project's own: a
+ * rename moves the log before the registry, so after one cut short (DAWLab was
+ * killed between the two) the log waits under the name the rename was going to.
+ * Null when the log is where it belongs, or there is none.
+ */
+export function strandedLogName(projectName: string, projectId?: string): string | null {
+  if (!projectId) return null;
+  const info = getLogFilePath(projectName, projectId);
+  if ((info.newPath && fs.existsSync(info.newPath)) || fs.existsSync(info.legacyPath)) return null;
+  const prefix = `${projectId}-`;
+  let files: string[];
+  try { files = fs.readdirSync(getLogsDir()); } catch { return null; }
+  // Never the log of another project on this Mac (two copies of one shared project carry the same id).
+  const registry = loadRegistry();
+  const found = files
+    .filter((f) => f.startsWith(prefix) && f.endsWith('.json'))
+    .map((f) => f.slice(prefix.length, -'.json'.length))
+    .filter((name) => !registry[name]);
+  return found.length === 1 ? found[0] : null;
 }
 
 export function saveProjectLog(projectName: string, log: any) {

@@ -4,7 +4,7 @@
  */
 import fs from 'fs'
 import path from 'path'
-import { getCommitFileMap } from '../core/commits'
+import { getWorkingFileMap } from '../core/working-files'
 import { getCasPath } from '../core/cas'
 import { getProjectStorageDirs } from '../core/storage-location'
 
@@ -15,7 +15,7 @@ export function findVersionAudio(projectName: string, commitId: string, relPath:
   const extension = path.extname(String(relPath)).toLowerCase()
   if (!PLAYABLE_AUDIO.has(extension)) return null
   const { commitsDir, casDir } = getProjectStorageDirs(projectName)
-  const entry = getCommitFileMap(projectName, commitId, commitsDir).find((e) => e.path === relPath)
+  const entry = getWorkingFileMap(projectName, commitId, commitsDir).find((e) => e.path === relPath)
   if (!entry || entry.hash === 'empty') return null
   const file = getCasPath(entry.hash, casDir)
   return fs.existsSync(file) ? { file, extension } : null

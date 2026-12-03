@@ -35,6 +35,8 @@ export const clearPersistedUser = () => {
 
 
 export const HOME = os.homedir();
+/** Where macOS lists the drives that are connected. */
+export const VOLUMES_DIR = '/Volumes';
 export const VCS_DIR = path.join(HOME, '.dawlab');
 export const CAS_DIR = path.join(VCS_DIR, 'cas');
 

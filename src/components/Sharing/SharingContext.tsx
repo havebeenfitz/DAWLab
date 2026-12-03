@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { hub, describeSync, onJoinLink, onSyncStatus, onParallelPlacement, type SharedFolder, type SyncStatus } from './hub';
+import { hub, describeSync, onJoinLink, onSyncStatus, onParallelPlacement, renameMessages, type SharedFolder, type SyncStatus } from './hub';
 import { describePlacement } from '../../../shared/forks';
 import { ShareFolderDialog } from './ShareFolderDialog';
 import { JoinFolderDialog } from './JoinFolderDialog';
@@ -36,6 +36,8 @@ export function SharingProvider({ children }: { children: ReactNode }) {
   const [joinPrefill, setJoinPrefill] = useState<string | null>(null);
   // Folders synced by hand: their outcome is reported by syncNow, not by the background notice.
   const manual = useRef(new Set<string>());
+  /** Waiting renames and missing folders already told: each is told once. */
+  const waitingAnnounced = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
     try {
@@ -60,9 +62,9 @@ export function SharingProvider({ children }: { children: ReactNode }) {
     const added = s.result?.addedProjects ?? [];
     const pulled = s.result?.pulledVersions ?? 0;
     const removed = s.result?.removedProjects ?? [];
-    const renamed = s.result?.renamedProjects ?? [];
-    if (added.length || pulled || removed.length || renamed.length) announceLibraryChange();
-    for (const r of renamed) notify.info(`“${r.from}” is now “${r.to}”`, 'Renamed by the folder’s owner or an admin, with its folder on this Mac.');
+    const renamed = (s.result?.renamedProjects?.length ?? 0) + (s.result?.renamedFolders?.length ?? 0) + (s.result?.restoredProjects?.length ?? 0);
+    if (added.length || pulled || removed.length || renamed) announceLibraryChange();
+    for (const m of renameMessages(s.result ?? {}, waitingAnnounced.current)) notify.info(m.title, m.body);
     for (const name of removed) {
       notify.info(`“${name}” was deleted from the server`, 'The folder’s owner or an admin deleted it for everyone. Your copy stays here, outside the shared folder.');
     }

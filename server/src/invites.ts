@@ -96,15 +96,25 @@ export function createInviteStore(storage: Storage) {
     })
   }
 
-  /** Drops every index entry of a space's invites (when the space is deleted). */
-  async function removeAll(spaceId: string): Promise<void> {
-    const all = await withLock(keys.invites(spaceId), async () => {
-      const list = await load(spaceId)
-      await storage.putJson(keys.invites(spaceId), [])
-      return list
+  /** Drops the invites `gone` picks, with their index entries. */
+  async function drop(spaceId: string, gone: (i: InviteRecord) => boolean): Promise<void> {
+    const dropped = await withLock(keys.invites(spaceId), async () => {
+      const all = await load(spaceId)
+      const hits = all.filter(gone)
+      if (hits.length) await storage.putJson(keys.invites(spaceId), all.filter((i) => !gone(i)))
+      return hits
     })
-    for (const i of all) await storage.delete(keys.inviteIndex(i.codeHash))
+    for (const i of dropped) await storage.delete(keys.inviteIndex(i.codeHash))
   }
 
-  return { create, list, revoke, find, consume, removeAll }
+  /** Every invite of a space (when the space is deleted). */
+  const removeAll = (spaceId: string) => drop(spaceId, () => true)
+
+  /**
+   * The invites one member created: they stop working when that member is
+   * removed or may no longer invite, so nobody gets back in with one.
+   */
+  const removeBy = (spaceId: string, memberId: string) => drop(spaceId, (i) => i.createdBy === memberId)
+
+  return { create, list, revoke, find, consume, removeAll, removeBy }
 }

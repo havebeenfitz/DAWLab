@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { isNoiseDir, isNoisePath } from './noise'
+import { isDawFileName } from '../../../shared/renames'
 import { promises as fsp } from 'fs'
 import { shell } from 'electron';
 
@@ -110,11 +111,7 @@ export async function openProject(projectPath: string) {
       // Look for project files inside the directory
       const files = fs.readdirSync(projectPath);
 
-      // Priority order: .logicx, .als, .flp, .rpp, .ptx
-      const projectFile = files.find(file => {
-        const ext = path.extname(file).toLowerCase();
-        return ext === '.logicx' || ext === '.als' || ext === '.flp' || ext === '.rpp' || ext === '.ptx';
-      });
+      const projectFile = files.find(isDawFileName);
 
       if (projectFile) {
         fileToOpen = path.join(projectPath, projectFile);
@@ -157,10 +154,7 @@ function findProjectFileRecursive(dir: string, maxDepth: number = 3, currentDept
 
     // First, look in current directory
     for (const file of files) {
-      const ext = path.extname(file).toLowerCase();
-      if (ext === '.logicx' || ext === '.als' || ext === '.flp' || ext === '.rpp' || ext === '.ptx') {
-        return path.join(dir, file);
-      }
+      if (isDawFileName(file)) return path.join(dir, file);
     }
 
     // Then search subdirectories

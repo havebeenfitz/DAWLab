@@ -39,6 +39,7 @@ import { useProjectLog } from "./hooks/useProjectLog";
 import { usePathPrompt } from "./hooks/usePathPrompt";
 import { useProjectPath } from "./hooks/useProjectPath";
 import { useDraftWatch } from "./hooks/useDraftWatch";
+import { useFollowRename } from "./hooks/useFollowRename";
 import { useVersionTags } from "./hooks/useVersionTags";
 import { usePreviewPlayer } from "./hooks/usePreviewPlayer";
 import { useCompareSession } from "./hooks/useCompareSession";
@@ -106,8 +107,10 @@ export const History: React.FC = () => {
   // Shared projects: new versions from others, and Pull.
   const sharedSync = useSharedProjectSync(passedProject, access.folder?.folderId, log.refreshProjectLog);
   const { projectLog, selectedBranch, loadProjectLog } = log;
+  // A sync renamed this project or its folder: stay on it.
+  useFollowRename(passedProject, projectId, () => { void log.refreshProjectLog(); });
   const pathPrompt = usePathPrompt();
-  const projectPath = useProjectPath(projectLog, () => pathPrompt.requestPath(null));
+  const projectPath = useProjectPath(passedProject, projectLog, () => pathPrompt.requestPath(null));
   // What differs from the last saved version of this alternative (noise ignored): drives the Save/Discard tile.
   const working = useWorkingChanges(
     passedProject, !access.isListener && !!projectPath,
@@ -276,8 +279,16 @@ export const History: React.FC = () => {
   const handleConfirmPath = async (path: string, setLoading: (loading: boolean) => void) => {
     const { pendingAction } = pathPrompt;
     try {
-      // The unified update-project-path handler covers both owned and shared projects
-      await window.ipcRenderer.invoke("update-project-path", projectId || passedProject, path + "/" + passedProject);
+      // The picked folder is the project itself when it holds the song (or carries its name); else the project goes inside it.
+      const detected = await window.ipcRenderer.invoke("detect-daw", path).catch(() => null);
+      const isProjectFolder = !!detected?.isValid || path.split("/").pop() === passedProject;
+      const updated = await window.ipcRenderer.invoke("update-project-path", projectId || passedProject, isProjectFolder ? path : `${path}/${passedProject}`);
+      if (updated?.renamedTo && projectId) {
+        // The folder carries another name and the project took it: reopen the page under it.
+        pathPrompt.closePathModal();
+        navigate(`/history/${projectId}`, { replace: true, state: { ...location.state, projectName: updated.renamedTo } });
+        return;
+      }
       await loadProjectLog(passedProject);
 
       if (pendingAction?.type === "checkout" && (await ensureClosedInDaw(passedProject, "restore it"))) {

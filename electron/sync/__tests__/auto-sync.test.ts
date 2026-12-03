@@ -9,7 +9,7 @@ const spaces = vi.hoisted(() => ({
 }))
 vi.mock('../spaces-client', () => spaces)
 
-import { requestSpaceSync, requestManualSpaceSync, pauseSpaceSync, LOOP_LIMIT, SLOW_MS, requestProjectSync, requestSharedProjectSync, syncAllSpaces, startAutoSync, stopAutoSync, type SyncStatus } from '../auto-sync'
+import { requestSpaceSync, requestManualSpaceSync, pauseSpaceSync, LOOP_LIMIT, SLOW_MS, requestProjectSync, requestSharedProjectSync, syncAllSpaces, startAutoSync, stopAutoSync, whileFolderIdle, type SyncStatus } from '../auto-sync'
 
 const okResult = (folderId: string, extra: Record<string, unknown> = {}) => ({
   folderId, pushedVersions: 1, pulledVersions: 2, addedProjects: ['Lodge'], uploadedProjects: [], failed: [],
@@ -117,6 +117,38 @@ describe('auto-sync', () => {
     folder.resolve(okResult('f1'))
     await expect(pull).resolves.toEqual({ pulledVersions: 2, pushedVersions: 0 })
     expect(order).toEqual(['folder', 'project'])
+  })
+
+  it('runs a rename only once the folder’s sync is done, and holds the next sync back until the rename is', async () => {
+    const order: string[] = []
+    const first = deferred<ReturnType<typeof okResult>>()
+    spaces.syncSpace.mockImplementationOnce(() => first.promise.then((r) => { order.push('sync 1'); return r }))
+      .mockImplementation(async (folderId: string) => { order.push('sync 2'); return okResult(folderId) })
+    void requestSpaceSync('f1')
+    const rename = deferred<string>()
+    const job = whileFolderIdle('f1', () => { order.push('rename starts'); return rename.promise })
+    await Promise.resolve()
+    expect(order).toEqual([])
+    first.resolve(okResult('f1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(order).toEqual(['sync 1', 'rename starts'])
+    // A change event arrives during the rename: its sync waits, then runs.
+    void requestSpaceSync('f1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spaces.syncSpace).toHaveBeenCalledTimes(1)
+    rename.resolve('hannah')
+    await expect(job).resolves.toBe('hannah')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(order).toEqual(['sync 1', 'rename starts', 'sync 2'])
+  })
+
+  it('lets the folder sync again after a rename that failed, and runs at once for a project that isn’t shared', async () => {
+    spaces.syncSpace.mockImplementation(async (folderId: string) => okResult(folderId))
+    await expect(whileFolderIdle('f1', async () => { throw new Error('name taken') })).rejects.toThrow('name taken')
+    await expect(whileFolderIdle('f1', () => { throw new Error('thrown at once') })).rejects.toThrow('thrown at once')
+    await requestSpaceSync('f1')
+    expect(spaces.syncSpace).toHaveBeenCalledTimes(1)
+    await expect(whileFolderIdle(undefined, async () => 'done')).resolves.toBe('done')
   })
 
   it('passes errors of a one-project pull to the caller', async () => {

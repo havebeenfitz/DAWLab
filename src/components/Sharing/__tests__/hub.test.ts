@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureIpcEvents, emitIpc, ipcRegistrations, invokeCalls, mockInvoke } from './ipcTestUtils';
-import { errorText, hub, onHubProgress, onJoinLink, onSyncStatus, relativeTime, roleHint, roleLabel } from '../hub';
+import { errorText, hub, onHubProgress, onJoinLink, onSyncStatus, relativeTime, renameMessages, roleHint, roleLabel } from '../hub';
 
 captureIpcEvents();
 
@@ -166,5 +166,43 @@ describe('describeSync', () => {
     expect(describeSync({ ok: true, pulledVersions: 1 })).toBe('1 new version pulled');
     expect(describeSync({ ok: true, pulledVersions: 3, pushedVersions: 2, addedProjects: ['A'], uploadedProjects: ['B', 'C'] }))
       .toBe('1 new project, 3 new versions pulled, 2 projects shared, 2 versions sent');
+  });
+});
+
+describe('renameMessages', () => {
+  it('tells each rename, folder rename and folder that came back', () => {
+    const titles = renameMessages({
+      renamedProjects: [
+        { from: 'snow', to: 'hannah', folderRenamed: true },
+        { from: 'rain', to: 'storm', folderRenamed: false, folderKept: 'there is already a folder named “storm” next to it' },
+        { from: 'sun', to: 'moon', folderRenamed: false },
+      ],
+      renamedFolders: [{ project: 'lena', from: 'my lena' }],
+      restoredProjects: ['hannah'],
+    }, new Set()).map((m) => `${m.title} | ${m.body}`);
+    expect(titles).toEqual([
+      '“snow” is now “hannah” | Its folder on this Mac has the new name too.',
+      '“rain” is now “storm” | Its folder on this Mac keeps its name: there is already a folder named “storm” next to it.',
+      '“sun” is now “moon” | Everyone in the shared folder sees the new name.',
+      'Folder renamed to “lena” | It was “my lena”. In a shared folder, a project’s folder carries the project’s name.',
+      '“hannah” is back | Its folder was gone from this Mac, so DAWLab laid out the newest version again, under the project’s name.',
+    ]);
+  });
+
+  it('tells a rename waiting for the DAW, or a folder that can’t come back, once until it changes', () => {
+    const seen = new Set<string>();
+    const waiting = { waitingRenames: [{ from: 'snow', to: 'hannah', app: 'Logic Pro' }], missingFolders: ['lena'] };
+    expect(renameMessages(waiting, seen).map((m) => m.title)).toEqual(['“snow” is now “hannah” for everyone', '“lena” can’t come back yet']);
+    expect(renameMessages(waiting, seen)).toEqual([]);
+    expect(renameMessages({ waitingRenames: [{ from: 'hannah', to: 'hannah', app: 'Logic Pro' }] }, seen).map((m) => m.title))
+      .toEqual(['“hannah” keeps its old file names for now']);
+    const unplugged = { offlineProjects: ['rain'] };
+    expect(renameMessages(unplugged, seen)).toEqual([{
+      title: '“rain” is on a drive that isn’t connected', body: 'DAWLab leaves it as it is. Connect the drive, and it syncs again.',
+    }]);
+    expect(renameMessages(unplugged, seen)).toEqual([]);
+    // Done: the next time it waits, it is told again.
+    renameMessages({ renamedProjects: [{ from: 'snow', to: 'hannah', folderRenamed: true }], restoredProjects: ['lena'] }, seen);
+    expect(renameMessages(waiting, seen)).toHaveLength(2);
   });
 });

@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 
 import { loadProjectLog, saveProjectLog } from '../core/log'
-import { getCommitFileMap } from '../core/commits'
+import { getWorkingFileMap, projectRenames } from '../core/working-files'
 import { restoreFile } from '../core/cas'
 import { getProjectPath } from '../core/registry'
 import { getProjectStorageDirs } from '../core/storage-location'
@@ -11,6 +11,8 @@ import { saveUnsavedWork, assertNotOpenInDaw } from './guard'
 import { getAllFiles } from '../core/fs-utils'
 import { isNoisePath } from '../core/noise'
 import { trashFiles, pruneEmptyDirs, type TrashFn } from '../core/trash'
+import { findMovedProjects, relinkProject, folderOffline } from './rename'
+import { projectWork } from '../core/project-work'
 
 /** Electron's Trash, loaded only when needed (tests and the hub run without Electron). */
 const systemTrash: TrashFn = async (full) => {
@@ -36,16 +38,36 @@ function describeTarget(log: any, commitId: string): string {
   return 'another version'
 }
 
-export async function rollbackProject(
+/** The project's folder; one renamed or moved next to where it was is found and linked again, never recreated empty. */
+function ownFolderOf(projectName: string): string | null {
+  const current = getProjectPath(projectName)
+  if (!current || current === 'NA' || fs.existsSync(current)) return current
+  const [moved] = findMovedProjects([projectName])
+  if (!moved) return current
+  relinkProject(projectName, moved.to)
+  return moved.to
+}
+
+export function rollbackProject(
   projectName: string, commitId: string, targetPath?: string,
   opts: { author?: string; target?: string; trash?: TrashFn } = {},
+): Promise<RollbackResult> {
+  return projectWork(projectName, () => layOutVersion(projectName, commitId, targetPath, opts))
+}
+
+async function layOutVersion(
+  projectName: string, commitId: string, targetPath: string | undefined,
+  opts: { author?: string; target?: string; trash?: TrashFn },
 ): Promise<RollbackResult> {
   const log = await loadProjectLog(projectName)
   if (!log) throw new Error(`Project '${projectName}' not initialized`)
 
-  const projectPath = targetPath || getProjectPath(projectName)
+  const projectPath = targetPath || ownFolderOf(projectName)
   if (!projectPath || projectPath === 'NA') {
     throw new Error(`Project path not found for '${projectName}'. Please set the project path in settings.`)
+  }
+  if (!targetPath && folderOffline(projectPath)) {
+    throw new Error(`“${projectName}” is on a drive that isn’t connected. Connect it, then try again.`)
   }
 
   // Safety: block dangerous paths
@@ -73,7 +95,8 @@ export async function rollbackProject(
   }
 
   const { casDir, commitsDir } = getProjectStorageDirs(projectName)
-  const filemap = getCommitFileMap(projectName, commitId, commitsDir)
+  // The version's files under today's names: an old "snow.logicx" comes back as "hannah.logicx".
+  const filemap = getWorkingFileMap(projectName, commitId, commitsDir, projectRenames(projectName, log))
 
   // Writing into the project folder itself: keep unsaved work first, or don't switch at all.
   const ownFolder = !targetPath || path.resolve(targetPath) === path.resolve(getProjectPath(projectName) || '')

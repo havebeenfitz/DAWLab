@@ -51,6 +51,7 @@ import { getCasPath, calculateCasSize } from "./dawvcs/core/cas";
 import { getProjectPath } from "./dawvcs/core/registry";
 import { saveProjectLog } from "./dawvcs/core/log";
 import { getCommitPath, getCommitFileMap } from "./dawvcs/core/commits";
+import { getWorkingFileMap } from "./dawvcs/core/working-files";
 import { getProjectStorageDirs, allCasDirs } from "./dawvcs/core/storage-location";
 import { detectDAW, getProjectFileCandidates } from "./dawvcs/core/daw-detection";
 import { getCleanableFiles, cleanCasFiles } from "./dawvcs/operations/clean";
@@ -62,13 +63,18 @@ import { registerNotificationIpc } from "./notify/ipc";
 import { removeProjectsFromLibrary, type RemoveTarget } from "./library/remove-projects";
 import { cleanUpPreviewProjects } from "./library/preview-cleanup";
 import { canManage } from "../shared/hub-protocol";
-import { removeProjectFromSpace, forgetSharedProject, sharedProjectNames, renameAnyProject, findSharedProject } from "./sync/spaces-client";
+import { findMovedProjects, relinkProject, rememberFolderIdentities, setOwnFolder } from "./dawvcs/operations/rename";
+import {
+  removeProjectFromSpace, forgetSharedProject, sharedProjectNames, renameAnyProject, findSharedProject, finishRenames,
+  followDawFileRenamesNow, isEmptyWorkingCopy,
+} from "./sync/spaces-client";
+import { projectWork } from "./dawvcs/core/project-work";
 import { getVersionChanges, getUnsavedVersionChanges, UNSAVED_ID } from "./dawvcs/operations/version-changes";
 import { getWorkingChanges, discardWorkingChanges } from "./dawvcs/operations/discard";
 import { runningDawApp, dawProjectState } from "./dawvcs/core/daw-running";
 import { setDawOpenCheck } from "./dawvcs/operations/guard";
 import { workingLogicChanges, lossesBeforeSave, mergePlanFor } from "./dawvcs/operations/logic-changes";
-import { requestProjectSync } from "./sync/auto-sync";
+import { requestProjectSync, whileFolderIdle } from "./sync/auto-sync";
 import { parseDeepLink } from "./deep-link";
 import { findVersionAudio } from "./dawvcs/operations/version-audio";
 import { makeParallelVersionMain, dismissParallelVersion } from "./dawvcs/operations/parallel";
@@ -115,7 +121,6 @@ process.env.APP_ROOT = path.join(__dirname, "..");
 
 // 🚧 Use ['ENV_NAME'] avoid vite:define plugin - Vite@2.x
 export const VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
-export const MAIN_DIST = path.join(process.env.APP_ROOT, "dist-electron");
 export const RENDERER_DIST = path.join(process.env.APP_ROOT, "dist");
 
 process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
@@ -327,6 +332,12 @@ app.whenReady().then(() => {
     })
       .then((removed) => { if (removed.length) console.log("[main.ts] Removed preview folders added as projects:", removed); })
       .catch((err) => console.warn("[main.ts] Preview cleanup failed:", err));
+    // A rename cut short when DAWLab was last closed is finished before anything opens the project.
+    try {
+      finishRenames();
+    } catch (err) {
+      console.warn("[main.ts] Couldn't finish an interrupted rename:", err);
+    }
   }
 
   // Register dawpreview protocol. Used for fetching audio bytes (e.g. peak
@@ -744,7 +755,7 @@ ipcMain.handle('get-version-audio-url', async (_ev, projectName: string, commitI
 ipcMain.handle('get-commit-filemap', async (_ev, projectName: string, commitId: string) => {
   try {
     const { commitsDir } = getProjectStorageDirs(projectName);
-    return getCommitFileMap(projectName, commitId, commitsDir);
+    return getWorkingFileMap(projectName, commitId, commitsDir);
   } catch (error) {
     console.error(`[main.ts] Error getting filemap for commit ${commitId}:`, error);
     // Return empty array or handle error gracefully
@@ -778,18 +789,19 @@ ipcMain.handle("daw-project-state", async (_ev, projectName: string) => {
   if (!path || path === "NA") return { app: null, holdsFiles: false };
   return dawProjectState(path, loadRegistry()[projectName]?.daw);
 });
-// Rename a project, with its folder and DAW file when they carry its name.
-// In a shared folder only the owner can, and everyone gets the new name.
-ipcMain.handle("rename-project", async (_ev, projectName: string, newName: string) => {
-  const projectPath = getProjectPath(projectName);
-  if (projectPath && projectPath !== "NA" && fs.existsSync(projectPath)) {
-    const state = await dawProjectState(projectPath, loadRegistry()[projectName]?.daw);
-    if (state.holdsFiles) throw new Error(`Close the project in ${state.app ?? "your DAW"} first: its folder can't be renamed while it's open.`);
-  }
-  stopDraftWatch(projectName);
-  return renameAnyProject(projectName, newName);
-});
-// Whether this Mac may rename the project: anyone for their own, only the owner in a shared folder.
+// Rename a project, with its folder when it carries its name, and the DAW file named after it.
+// In a shared folder only the owner or an admin can, and everyone gets the new name.
+// Never under a sync of its shared folder: the two would write the same project under two names.
+ipcMain.handle("rename-project", (_ev, projectName: string, newName: string) =>
+  whileFolderIdle(findSharedProject(projectName)?.space.folderId, async () => {
+    const projectPath = getProjectPath(projectName);
+    if (projectPath && projectPath !== "NA" && fs.existsSync(projectPath)) {
+      const state = await dawProjectState(projectPath, loadRegistry()[projectName]?.daw);
+      if (state.holdsFiles) throw new Error(`Close the project in ${state.app ?? "your DAW"} first: its folder can't be renamed while it's open.`);
+    }
+    return renameAnyProject(projectName, newName);
+  }),
+);
 // Before saving: what the new version would no longer have that its parent had.
 ipcMain.handle("check-save-losses", async (_ev, projectName: string, branch?: string) => {
   try { return lossesBeforeSave(projectName, branch); } catch { return { parentId: null, parentMessage: null, lost: [] }; }
@@ -1116,38 +1128,41 @@ ipcMain.handle(
     toBranch: string,
     author: string,
   ) => {
-    // Get FROM branch's latest commit
-    const log = await getProjectLog(projectName, projectId);
-    const fromBranchLog = log.branches.find(
-      (b: { name: string }) => b.name === fromBranch,
-    );
+    // One piece of work on the project: a rename waits for all of it.
+    return projectWork(projectName, async () => {
+      // Get FROM branch's latest commit
+      const log = await getProjectLog(projectName, projectId);
+      const fromBranchLog = log.branches.find(
+        (b: { name: string }) => b.name === fromBranch,
+      );
 
-    if (
-      !fromBranchLog ||
-      !fromBranchLog.commits ||
-      fromBranchLog.commits.length === 0
-    ) {
-      throw new Error(`No commits found on branch ${fromBranch}`);
-    }
+      if (
+        !fromBranchLog ||
+        !fromBranchLog.commits ||
+        fromBranchLog.commits.length === 0
+      ) {
+        throw new Error(`No commits found on branch ${fromBranch}`);
+      }
 
-    const latestCommitId =
-      fromBranchLog.commits[fromBranchLog.commits.length - 1]?.commit_id;
+      const latestCommitId =
+        fromBranchLog.commits[fromBranchLog.commits.length - 1]?.commit_id;
 
-    if (!latestCommitId) {
-      throw new Error(`No commits found on branch ${fromBranch}`);
-    }
+      if (!latestCommitId) {
+        throw new Error(`No commits found on branch ${fromBranch}`);
+      }
 
-    // Switch to TO branch
-    await switchBranch(projectName, toBranch);
+      // Switch to TO branch
+      await switchBranch(projectName, toBranch);
 
-    // Rollback to FROM's latest commit (restores files)
-    await rollbackProject(projectName, latestCommitId);
+      // Rollback to FROM's latest commit (restores files)
+      await rollbackProject(projectName, latestCommitId);
 
-    // Commit the merge
-    const mergeMessage = `Merged ${fromBranch} into ${toBranch}`;
-    await commitProject(projectName, mergeMessage, toBranch, author);
+      // Commit the merge
+      const mergeMessage = `Merged ${fromBranch} into ${toBranch}`;
+      await commitProject(projectName, mergeMessage, toBranch, author);
 
-    return { success: true, branch: toBranch, commitId: latestCommitId };
+      return { success: true, branch: toBranch, commitId: latestCommitId };
+    });
   },
 );
 
@@ -1353,62 +1368,64 @@ ipcMain.handle("get-installed-plugins", async () => {
   return getInstalledPlugins();
 });
 
-// Update project path and reset checkout state
-ipcMain.handle(
-  "update-project-path",
-  async (_ev, projectId: string, newPath: string) => {
+// Points a project at another folder (the user picked it) and resets its checkout state.
+// Never under a sync of its shared folder, which reads and writes through the same path.
+ipcMain.handle("update-project-path", (_ev, projectId: string, newPath: string) => {
+  const projectName = Object.entries<any>(loadRegistry()).find(([, p]) => p.project_id === projectId)?.[0];
+  if (!projectName) throw new Error(`Project ${projectId} not found in registry`);
+  return whileFolderIdle(findSharedProject(projectName)?.space.folderId, async () => {
+    const oldPath = getProjectPath(projectName);
+    const folder = path.resolve(newPath);
+    relinkProject(projectName, folder);
+    // A folder you picked that already holds your files is yours: its name is your choice from now on.
+    if (!isEmptyWorkingCopy(folder)) setOwnFolder(projectName, true);
     try {
-      const projects = loadRegistry();
-      const ownedProject = Object.entries(projects).find(
-        ([_, p]: [string, any]) => p.project_id === projectId,
-      );
+      await updateProjectLog(projectName, { lastCheckout: null });
+    } catch (logError) {
+      // If lastCheckout wasn't in the log yet, we can safely ignore this
+      console.warn(`[main.ts] Failed to update project log for project ${projectName}:`, logError);
+    }
 
-      if (!ownedProject) {
-        throw new Error(`Project ${projectId} not found in registry`);
-      }
-
-      const [projectName] = ownedProject as [string, any];
-      console.log(`[main.ts] Updating path for project: ${projectName}`);
-
-      const oldPath = getProjectPath(projectName);
-      await updateProjectInRegistry(projectName, { path: newPath });
-
-      // Update log and reset lastCheckout
-      try {
-        await updateProjectLog(projectName, {
-          lastCheckout: null
-        });
-      } catch (logError) {
-        // If lastCheckout wasn't in the log yet, we can safely ignore this
-        console.warn(`[main.ts] Failed to update project log for project ${projectName}:`, logError);
-      }
-
-      // A folder renamed in Finder: the project takes the folder's new name when it had the old one.
-      const newFolderName = path.basename(newPath);
-      if (oldPath && path.basename(oldPath) === projectName && newFolderName !== projectName) {
-        const shared = findSharedProject(projectName);
-        if (!shared || canManage(shared.space.role)) {
-          try {
-            const renamed = await renameAnyProject(projectName, newFolderName);
-            return { success: true, projectType: "owned", renamedTo: renamed.name };
-          } catch (err) {
-            console.warn(`[main.ts] Kept the name ${projectName}:`, err);
-          }
+    // A folder renamed in Finder: the project takes the folder's new name when it had the old one.
+    const newFolderName = path.basename(folder);
+    if (oldPath && path.basename(oldPath) === projectName && newFolderName !== projectName) {
+      const shared = findSharedProject(projectName);
+      if (!shared || canManage(shared.space.role)) {
+        try {
+          const renamed = await renameAnyProject(projectName, newFolderName, { fromFinder: true });
+          return { success: true, projectType: "owned", renamedTo: renamed.name };
+        } catch (err) {
+          console.warn(`[main.ts] Kept the name ${projectName}:`, err);
         }
       }
-      return { success: true, projectType: "owned" };
-    } catch (error) {
-      console.error("[main.ts] Error updating project path:", error);
-      throw error;
     }
-  },
-);
+    return { success: true, projectType: "owned" };
+  });
+});
 
 // Get project path from registry (single source of truth)
 ipcMain.handle(
   "get-project-path",
   async (_ev, projectName: string) => {
-    return getProjectPath(projectName);
+    const current = getProjectPath(projectName);
+    if (!current || current === "NA" || current === "/") return current;
+    if (fs.existsSync(current)) {
+      // Known by its identity on disk from now on, so a rename in Finder is found for sure.
+      rememberFolderIdentities([projectName]);
+      // A DAW file that couldn't take the project's new name earlier takes it now.
+      await followDawFileRenamesNow(projectName);
+      return current;
+    }
+    // Renamed or moved in Finder: find it again instead of showing it missing.
+    const [moved] = findMovedProjects([projectName]);
+    if (!moved) return current;
+    // A shared project's folder sync relinks it, and renames the project for everyone when you may.
+    if (findSharedProject(projectName)) {
+      void requestProjectSync(projectName);
+      return moved.to;
+    }
+    relinkProject(projectName, moved.to);
+    return moved.to;
   },
 );
 

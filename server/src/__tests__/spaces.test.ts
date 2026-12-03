@@ -325,6 +325,69 @@ describe('roles', () => {
     expect((await call('GET', '/api/space', { token: owner.token })).json.members.map((m: any) => m.name)).toEqual(['Alice', 'Cara'])
   })
 
+  it('records a project rename in its log, which a log from an older app can’t drop', async () => {
+    const { owner, editor, projectId, p, log } = await setup()
+    const renamed = await call('PATCH', `/api/space/projects/${projectId}`, { token: owner.token, body: { name: 'Song 2' } })
+    expect(renamed.status).toBe(200)
+    expect(renamed.json.project.name).toBe('Song 2')
+    expect(renamed.json.rename).toEqual({ from: 'Song', to: 'Song 2', at: expect.any(String) })
+    const same = await call('PATCH', `/api/space/projects/${projectId}`, { token: owner.token, body: { name: 'Song 2' } })
+    expect(same.json.rename).toBeNull()
+    // An older app pushes its log with the old name and no renames.
+    expect((await call('PUT', `${p}/log`, { token: editor.token, body: log })).status).toBe(200)
+    const after = (await call('GET', p, { token: editor.token })).json.log
+    expect(after.name).toBe('Song 2')
+    expect(after.renames).toEqual([renamed.json.rename])
+  })
+
+  it('only a rename by the owner or an admin is recorded: a pushed log can’t add one', async () => {
+    const { owner, editor, projectId, p, log } = await setup()
+    const renamed = await call('PATCH', `/api/space/projects/${projectId}`, { token: owner.token, body: { name: 'Song 2' } })
+    const slipped = [
+      { from: 'Song 2', to: 'Stolen', at: '2030-01-01T00:00:00.000Z' },
+      { from: 'Song 2', to: '../../Library/Stolen', at: '2030-01-01T00:00:01.000Z' },
+    ]
+    expect((await call('PUT', `${p}/log`, { token: editor.token, body: { ...log, renames: slipped } })).status).toBe(200)
+    expect((await call('GET', p, { token: editor.token })).json.log.renames).toEqual([renamed.json.rename])
+    // The next real rename comes after the last one, whatever the clocks say.
+    const next = await call('PATCH', `/api/space/projects/${projectId}`, { token: owner.token, body: { name: 'Song 3' } })
+    expect(next.json.rename.at > renamed.json.rename.at).toBe(true)
+    expect((await call('GET', p, { token: owner.token })).json.log.renames).toEqual([renamed.json.rename, next.json.rename])
+  })
+
+  it('refuses a project name that can’t be a folder’s name', async () => {
+    const { owner, projectId } = await setup()
+    for (const name of ['a/b', 'a\\b', '..', '.hidden', 'what?', 'x'.repeat(121), '   ']) {
+      const r = await call('PATCH', `/api/space/projects/${projectId}`, { token: owner.token, body: { name } })
+      expect(r.status, name).toBe(400)
+      expect(r.json.error).toBeTruthy()
+    }
+    expect((await call('GET', '/api/space', { token: owner.token })).json.projects[0].name).toBe('Song')
+  })
+
+  it('invites made by someone who is removed, or may no longer invite, stop working', async () => {
+    const { owner, editor, listener } = await setup()
+    const byOwner = await invite(owner.token, { role: 'edit' })
+    await call('PATCH', `/api/space/members/${editor.me.id}`, { token: owner.token, body: { role: 'admin' } })
+    await call('PATCH', `/api/space/members/${listener.me.id}`, { token: owner.token, body: { role: 'admin' } })
+    const byBob = await invite(editor.token, { role: 'edit' })
+    const byCara = await invite(listener.token, { role: 'edit' })
+
+    // Bob is demoted: his invite is gone, so he can't hand out (or use) access he may no longer give.
+    await call('PATCH', `/api/space/members/${editor.me.id}`, { token: owner.token, body: { role: 'listen' } })
+    expectHidden(await call('POST', '/api/join', { body: { code: byBob.code, memberName: 'Bob again' }, ip: freshIp() }))
+    // Cara is removed: she can't come back with the invite she made as an admin.
+    expect((await call('DELETE', `/api/space/members/${listener.me.id}`, { token: owner.token })).status).toBe(204)
+    expectHidden(await call('POST', '/api/join', { body: { code: byCara.code, memberName: 'Cara again' }, ip: freshIp() }))
+
+    // Everyone else's invites still work.
+    const left = (await call('GET', '/api/space/invites', { token: owner.token })).json.map((i: any) => i.id)
+    expect(left).toContain(byOwner.id)
+    expect(left).not.toContain(byBob.id)
+    expect(left).not.toContain(byCara.id)
+    await joinAs(byOwner.code, 'Dan')
+  })
+
   it('the owner can promote a member to admin, who then manages the folder like the owner', async () => {
     const { owner, editor, listener, projectId, p, log } = await setup()
     const up = await call('PATCH', `/api/space/members/${editor.me.id}`, { token: owner.token, body: { role: 'admin' } })

@@ -17,6 +17,7 @@ import {
   type HubRole, type SharedLog,
 } from '../../shared/hub-protocol.ts'
 import { placeIncoming } from '../../shared/forks.ts'
+import { mergeRenames, nextRename, type ProjectRename } from '../../shared/renames.ts'
 import { HIDDEN, HttpError, nowIso, readJson, send, withLock } from './http-util.ts'
 import { keys, type ProjectMeta } from './keys.ts'
 
@@ -64,7 +65,8 @@ export function createProjectRoutes(storage: Storage, maxUpload: number) {
         }
       }
       // Two people saving on top of the same version: the later one goes into its own alternative.
-      const next = mergeLogs(current, placeIncoming(current, { ...incoming, id: current.id, name: current.name }))
+      // The name and the renames are the hub's own: only a rename by the owner or an admin (PATCH) changes them.
+      const next = mergeLogs(current, placeIncoming(current, { ...incoming, id: current.id, name: current.name, renames: current.renames }))
       // Every sync sends its log, most of the time with no new versions. Only new versions,
       // previews, alternatives or dismissals count as a change: details like metadata, bpm or
       // commit order differ per Mac, and announcing them made apps wake each other up forever.
@@ -211,14 +213,23 @@ export function createProjectRoutes(storage: Storage, maxUpload: number) {
     throw HIDDEN
   }
 
-  /** The owner renamed the project: its log and meta carry the new name. */
-  async function rename(projectId: string, name: string) {
-    await withLock(keys.log(projectId), async () => {
+  /**
+   * The owner or an admin renamed the project: its log and meta carry the new
+   * name, and the log records the rename so every Mac renames the DAW file too.
+   * Returns the recorded rename, or null when the name didn't change.
+   */
+  async function rename(projectId: string, name: string): Promise<ProjectRename | null> {
+    const done = await withLock(keys.log(projectId), async () => {
       const log = await storage.getJson<SharedLog>(keys.log(projectId))
-      if (log) await storage.putJson(keys.log(projectId), { ...log, name })
+      if (!log) return null
+      const step = log.name && log.name !== name ? nextRename(log.renames, log.name, name) : null
+      const renames = step ? mergeRenames(log.renames, [step]) : log.renames
+      await storage.putJson(keys.log(projectId), { ...log, name, ...(renames?.length ? { renames } : {}) })
+      return step
     })
     const meta = await storage.getJson<ProjectMeta>(keys.meta(projectId))
     if (meta) await storage.putJson(keys.meta(projectId), { ...meta, name, updatedAt: nowIso() })
+    return done
   }
 
   return { handle, rename }

@@ -9,6 +9,7 @@ import { saveCommit, getCommitPath } from '../core/commits'
 import { getProjectStorageDirs } from '../core/storage-location'
 import { extractMetadataInBackground } from '../../workers/metadataManager'
 import { filesStillRecording, RecordingInProgressError } from '../core/audio-recording'
+import { projectWork } from '../core/project-work'
 import fs from 'fs'
 import path from 'path'
 
@@ -89,12 +90,18 @@ export function parentForNewVersion(log: any, branchName: string): string | unde
   return newest ? String(newest.commit_id) : undefined
 }
 
-export async function commitProject(
+export function commitProject(
   projectName: string,
   message = 'No message',
   branch_name: string = 'main',
   author: string,
   opts: { previewFile?: string; auto?: boolean } = {}
+) {
+  return projectWork(projectName, () => saveVersion(projectName, message, branch_name, author, opts))
+}
+
+async function saveVersion(
+  projectName: string, message: string, branch_name: string, author: string, opts: { previewFile?: string; auto?: boolean },
 ) {
   if (!message || message.trim() === '') throw new Error('Commit message cannot be empty')
 
@@ -146,10 +153,16 @@ export async function commitProject(
  * draft. Does NOT touch `lastCheckout`, so the "unsaved changes" state persists
  * until the user names it into a real commit.
  */
-export async function captureDraft(
+export function captureDraft(
   projectName: string,
   branch_name = 'main',
   author = ''
+): Promise<{ commitId: string; timestamp: string } | { skipped: true }> {
+  return projectWork(projectName, () => saveDraft(projectName, branch_name, author))
+}
+
+async function saveDraft(
+  projectName: string, branch_name: string, author: string,
 ): Promise<{ commitId: string; timestamp: string } | { skipped: true }> {
   const log = loadLocalProjectLog(projectName)
   if (!log) throw new Error(`Project '${projectName}' not found`)
