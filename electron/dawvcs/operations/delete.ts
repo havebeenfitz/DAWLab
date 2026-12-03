@@ -35,6 +35,3 @@ export async function deleteProject(projectName: string) {
     deletedHashes: deletedHashCount
   }
 }
-
-// Backward-compat alias
-export const deleteProjectLocal = deleteProject

@@ -88,6 +88,3 @@ export async function switchBranch(projectName: string, branchName: string, proj
 export async function getProjectLog(projectName: string, projectId?: string) {
   return loadProjectLog(projectName, projectId)
 }
-
-// Backward-compat alias
-export const createBranchLocal = createBranch

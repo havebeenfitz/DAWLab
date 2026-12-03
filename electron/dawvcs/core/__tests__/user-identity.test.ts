@@ -32,13 +32,11 @@ describe('first-run gate', () => {
   it('initializeUsername returns null when no user has been persisted', async () => {
     const c = await freshConstants()
     expect(c.initializeUsername()).toBeNull()
-    expect(c.hasCompletedOnboarding()).toBe(false)
   })
 
   it('loads the persisted username on subsequent runs', async () => {
     const c = await freshConstants()
     c.persistUsername('producer_x')
-    expect(c.hasCompletedOnboarding()).toBe(true)
 
     const c2 = await freshConstants()
     expect(c2.initializeUsername()).toBe('producer_x')
@@ -103,10 +101,8 @@ describe('deleteUser / clearPersistedUser', () => {
   it('clearPersistedUser triggers first-run on the next launch', async () => {
     const c = await freshConstants()
     c.persistUsername('solo_user')
-    expect(c.hasCompletedOnboarding()).toBe(true)
 
     c.clearPersistedUser()
-    expect(c.hasCompletedOnboarding()).toBe(false)
 
     const c2 = await freshConstants()
     expect(c2.initializeUsername()).toBeNull()

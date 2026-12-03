@@ -95,16 +95,6 @@ export const getSuggestedUsername = (): string => {
     return sanitized.length >= 3 ? sanitized : `user_${sanitized || 'default'}`;
 };
 
-/** True once a username has been persisted (i.e. onboarding's first step is done). */
-export const hasCompletedOnboarding = (): boolean => {
-    try {
-        const raw = fs.readFileSync(CURRENT_USER_FILE(), 'utf8');
-        return Boolean(JSON.parse(raw)?.username);
-    } catch {
-        return false;
-    }
-};
-
 /**
  * Removes a local user's namespace (registry, commits, logs, config) from
  * ~/.dawlab/users/<username>. Projects stored in "project" mode keep their own

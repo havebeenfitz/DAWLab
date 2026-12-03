@@ -9,7 +9,6 @@ interface StorageWarningModalProps {
   title?: string;
   onManageSettings?: () => void;
   onProceedAnyway?: () => void;
-  onUpgrade?: () => void;
 }
 
 export const StorageWarningModal: React.FC<StorageWarningModalProps> = ({ 
@@ -19,7 +18,6 @@ export const StorageWarningModal: React.FC<StorageWarningModalProps> = ({
   title = "Storage Limit Reached",
   onManageSettings,
   onProceedAnyway,
-  onUpgrade
 }) => {
   if (!isOpen) return null;
 
@@ -39,12 +37,6 @@ export const StorageWarningModal: React.FC<StorageWarningModalProps> = ({
         </p>
         
         <div className="storage-modal-actions">
-          {onUpgrade && (
-            <button className="storage-btn storage-btn-primary" onClick={onUpgrade}>
-              Upgrade Plan
-            </button>
-          )}
-
           {onManageSettings && (
             <button className="storage-btn storage-btn-primary" onClick={onManageSettings}>
               Adjust in Settings

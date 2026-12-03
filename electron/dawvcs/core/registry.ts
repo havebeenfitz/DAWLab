@@ -1,7 +1,6 @@
 import fs from "fs";
 import path from "path";
 import { writeJsonSync } from "./fs-utils";
-import { saveProjectLog } from "./log";
 
 import { getRegistryFile, getUserDir } from "./constants";
 
@@ -80,33 +79,4 @@ export function getProjectPath(projectName: string): string | null {
     return projects[projectName].path || null;
   }
   return null;
-}
-
-/**
- * Migrate project_path from old log format to registry
- * This is for backward compatibility with logs that have project_path field
- * @param log - The project log (may contain old project_path field)
- */
-export async function migrateProjectPathToRegistry(log: any): Promise<void> {
-  // Only migrate if log has project_path
-  if (!log.project_path || log.project_path === '/') {
-    return;
-  }
-
-  const projectName = log.name || log.project_name; // Support both old and new field names
-  const projectPath = log.project_path;
-
-  // If not in registry, add it
-  const existingPath = getProjectPath(projectName);
-  if (!existingPath || existingPath === '/') {
-    const registry = loadRegistry();
-    if (registry[projectName]) {
-      registry[projectName].path = projectPath;
-      saveRegistry(registry);
-    }
-  }
-
-  // Remove project_path from log and save
-  delete log.project_path;
-  await saveProjectLog(projectName, log);
 }

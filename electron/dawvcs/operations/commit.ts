@@ -190,16 +190,6 @@ export async function captureDraft(
   return { commitId, timestamp }
 }
 
-// Backward-compat alias used by init.ts and older IPC paths until Phase 5 cleanup
-export async function commitProjectLocal(
-  projectName: string,
-  message = 'No message',
-  branch_name = 'main',
-  author: string
-) {
-  return commitProject(projectName, message, branch_name, author)
-}
-
 export async function addPreviewToCommit(projectName: string, commitId: string, previewFilePath: string) {
   if (!fs.existsSync(previewFilePath)) throw new Error('Preview file does not exist')
 

@@ -127,5 +127,3 @@ export function createSpaceStore(storage: Storage) {
     addProject, removeProject, renameProject, listProjects,
   }
 }
-
-export type SpaceStore = ReturnType<typeof createSpaceStore>

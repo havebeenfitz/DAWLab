@@ -57,7 +57,6 @@ export function addABPreview(p: { project: string; commitId: string; previewFile
   return true;
 }
 
-export const hasABItem = (id: string) => items.some((i) => i.id === id);
 export const previewItemId = (project: string, commitId: string) => `preview:${project}:${commitId}`;
 
 export function removeABItem(id: string) {

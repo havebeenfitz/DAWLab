@@ -2,7 +2,7 @@ import fs from 'fs'
 import { ensureCasDir } from '../core/cas'
 import { registerProject, getProjectPath } from '../core/registry'
 import { buildProjectLog, saveProjectLog } from '../core/log'
-import { commitProjectLocal } from './commit'
+import { commitProject } from './commit'
 import crypto from 'crypto'
 import { detectDAW, getProjectFileCandidates, ProjectFileAmbiguityError } from '../core/daw-detection'
 import { resolveStorageDirs, StorageMode } from '../core/storage-location'
@@ -85,7 +85,7 @@ export async function initProject(projectName: string, projectPath: string, opts
   saveProjectLog(projectName, log)
   registerProject(projectID, projectName, projectPath, daw, undefined, undefined, undefined, undefined, privacyFlag, undefined, storageMode)
 
-  await commitProjectLocal(projectName, 'Initial Commit', 'main', opts.author)
+  await commitProject(projectName, 'Initial Commit', 'main', opts.author)
 
   return { success: true, projectId: projectID, projectName }
 }

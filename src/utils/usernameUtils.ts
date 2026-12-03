@@ -2,7 +2,10 @@
  * Username Validation and Generation Utilities
  */
 
-import type { UsernameValidation } from '../types/user.types';
+export interface UsernameValidation {
+  isValid: boolean;
+  error?: string;
+}
 
 /**
  * Validates a username according to the rules:

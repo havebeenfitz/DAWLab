@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import './NewProject.css';
 import { useUsername } from '@/hooks/useUsername';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { StorageWarningModal } from '@/components/ui/StorageWarningModal';
 
 // DAW logos
 import logicLogo from '@/assets/logic_logo.png';
@@ -158,8 +157,6 @@ export const NewProject: React.FC<NewProjectProps> = ({ isOpen, onClose, onSucce
   const [projectPath, setProjectPath] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [showStorageWarning, setShowStorageWarning] = useState(false);
-  const [storageWarningMessage, setStorageWarningMessage] = useState('');
   const [storageMode, setStorageMode] = useState<'home' | 'project'>('home');
 
   // When a folder has more than one DAW project file, the user must pick
@@ -303,15 +300,7 @@ export const NewProject: React.FC<NewProjectProps> = ({ isOpen, onClose, onSucce
         name: err instanceof Error ? err.name : undefined
       });
 
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      
-      // Check for storage limit exceeded error
-      if (errorMessage.includes('Storage limit exceeded') || errorMessage.includes('403')) {
-        setStorageWarningMessage("You don't have enough storage space for this action.");
-        setShowStorageWarning(true);
-      } else {
-        setError(`Failed to create project: ${errorMessage}`);
-      }
+      setError(`Failed to create project: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsLoading(false);
     }
@@ -552,16 +541,6 @@ export const NewProject: React.FC<NewProjectProps> = ({ isOpen, onClose, onSucce
           )}
         </AnimatePresence>
       </div>
-      {/* Storage Warning Modal */}
-      <StorageWarningModal
-        isOpen={showStorageWarning}
-        onClose={() => setShowStorageWarning(false)}
-        message={storageWarningMessage}
-        onUpgrade={() => {
-          setShowStorageWarning(false);
-          // TODO: Navigate to upgrade page
-        }}
-      />
     </div>
   );
 };

@@ -115,6 +115,3 @@ export async function rollbackProject(
 
   return { success: true, keptAs, removed, trashedAs }
 }
-
-// Backward-compat alias
-export const rollbackProjectLocal = rollbackProject

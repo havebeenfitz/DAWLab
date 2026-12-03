@@ -9,6 +9,3 @@ import crypto from 'crypto'
 export function newVersionId(timestamp: string, randomBytes: (n: number) => Buffer = crypto.randomBytes): string {
   return `${timestamp}-${randomBytes(4).toString('hex')}`
 }
-
-/** The time part of a version id, old or new. */
-export const versionIdTime = (id: string) => String(id).split('-')[0]

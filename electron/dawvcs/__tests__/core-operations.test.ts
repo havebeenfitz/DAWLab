@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { initProject } from "../operations/init";
-import { commitProjectLocal, captureDraft } from "../operations/commit";
-import { createBranchLocal, switchBranch } from "../operations/branch";
-import { rollbackProjectLocal } from "../operations/rollback";
+import { commitProject, captureDraft } from "../operations/commit";
+import { createBranch, switchBranch } from "../operations/branch";
+import { rollbackProject } from "../operations/rollback";
 import { setUsername, clearUsername } from "../core/constants";
-import { deleteProjectLocal } from "../operations/delete";
+import { deleteProject } from "../operations/delete";
 import { getCleanableFiles, cleanCasFiles } from "../operations/clean";
 import { updateProjectLog, updateProjectInRegistry, setCommitTags, getProjectDetails } from "../operations/modify";
 import { loadLocalProjectLog } from "../core/log";
@@ -230,7 +230,7 @@ describe("Core VCS Operations", () => {
     fs.writeFileSync(path.join(projectPath, "test.txt"), "modified content");
 
     // Create a commit
-    const result = await commitProjectLocal(
+    const result = await commitProject(
       projectName,
       "Second commit",
       "main",
@@ -276,12 +276,12 @@ describe("Core VCS Operations", () => {
       const before = loadLocalProjectLog(projectName).branches[0].commits.length;
       await new Promise((r) => setTimeout(r, 1100));
 
-      await expect(commitProjectLocal(projectName, "+ guitar", "main", "max")).rejects.toThrow(/still recording “bass amp #53\.aif”/);
+      await expect(commitProject(projectName, "+ guitar", "main", "max")).rejects.toThrow(/still recording “bass amp #53\.aif”/);
       expect(loadLocalProjectLog(projectName).branches[0].commits.length).toBe(before);
       expect(await captureDraft(projectName, "main", "max")).toEqual({ skipped: true });
 
       fs.writeFileSync(take, finishedAiff());
-      const saved = await commitProjectLocal(projectName, "+ guitar", "main", "max");
+      const saved = await commitProject(projectName, "+ guitar", "main", "max");
       expect(getCommitFileMap(projectName, saved.commitId).some((f) => f.path.endsWith("bass amp #53.aif"))).toBe(true);
     });
   });
@@ -341,7 +341,7 @@ describe("Core VCS Operations", () => {
       expect(loadLocalProjectLog(projectName).draft).toBeTruthy();
 
       await new Promise((r) => setTimeout(r, 1100));
-      await commitProjectLocal(projectName, "Named it", "main", "test-author");
+      await commitProject(projectName, "Named it", "main", "test-author");
 
       const log = loadLocalProjectLog(projectName);
       expect(log.draft).toBeNull();
@@ -355,7 +355,7 @@ describe("Core VCS Operations", () => {
     const { projectId } = await initProject(projectName, projectPath, { author: "test-author" });
 
     // Create a new branch
-    const result = await createBranchLocal(projectName, "feature-branch");
+    const result = await createBranch(projectName, "feature-branch");
 
     expect(result.success).toBe(true);
     expect(result.branch).toBe("feature-branch");
@@ -382,7 +382,7 @@ describe("Core VCS Operations", () => {
   it("should switch between branches", async () => {
     // Initialize, create branch
     const { projectId } = await initProject(projectName, projectPath, { author: "test-author" });
-    await createBranchLocal(projectName, "feature-branch");
+    await createBranch(projectName, "feature-branch");
 
     // Switch to the new branch
     const result = await switchBranch(projectName, "feature-branch");
@@ -429,7 +429,7 @@ describe("Core VCS Operations", () => {
     // Modify files and commit again
     fs.writeFileSync(path.join(projectPath, "test.txt"), "modified content");
     fs.writeFileSync(path.join(projectPath, "new-file.txt"), "new file");
-    await commitProjectLocal(
+    await commitProject(
       projectName,
       "Add new file",
       "main",
@@ -437,7 +437,7 @@ describe("Core VCS Operations", () => {
     );
 
     // Rollback to initial commit
-    const result = await rollbackProjectLocal(projectName, initialCommitId);
+    const result = await rollbackProject(projectName, initialCommitId);
 
     expect(result.success).toBe(true);
 
@@ -476,7 +476,7 @@ describe("Core VCS Operations", () => {
         path.join(projectPath, "song-v1.txt"),
         "first version of song"
       );
-      const commit1 = await commitProjectLocal(
+      const commit1 = await commitProject(
         projectName,
         "Add song v1",
         "main",
@@ -493,7 +493,7 @@ describe("Core VCS Operations", () => {
         "second version of song"
       );
       fs.writeFileSync(path.join(projectPath, "drums.txt"), "drum pattern");
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Add song v2 and drums",
         "main",
@@ -504,7 +504,7 @@ describe("Core VCS Operations", () => {
       expect(log.branches[0].commits.length).toBe(3);
 
       // Step 4: Create feature branch from current state
-      const branchResult = await createBranchLocal(projectName, "experimental");
+      const branchResult = await createBranch(projectName, "experimental");
       expect(branchResult.success).toBe(true);
       expect(branchResult.branch).toBe("experimental");
 
@@ -528,7 +528,7 @@ describe("Core VCS Operations", () => {
         path.join(projectPath, "experimental-synth.txt"),
         "crazy synth sounds"
       );
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Add experimental synth",
         "experimental",
@@ -552,7 +552,7 @@ describe("Core VCS Operations", () => {
       expect(log.current_branch).toBe("main");
 
       // Step 8: Rollback main to the second commit (before v2 and drums)
-      await rollbackProjectLocal(projectName, commit1.commitId);
+      await rollbackProject(projectName, commit1.commitId);
 
       log = JSON.parse(fs.readFileSync(logPath, "utf-8"));
       expect(log.lastCheckout.commitId).toBe(commit1.commitId);
@@ -594,7 +594,7 @@ describe("Core VCS Operations", () => {
       fs.writeFileSync(path.join(projectPath, "bass.txt"), fileContent2);
 
       // Commit
-      const commit1 = await commitProjectLocal(
+      const commit1 = await commitProject(
         projectName,
         "Initial versions",
         "main",
@@ -609,7 +609,7 @@ describe("Core VCS Operations", () => {
       fs.writeFileSync(path.join(projectPath, "bass.txt"), "CHANGED BASS LINE");
 
       // Commit changes
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Modified versions",
         "main",
@@ -617,7 +617,7 @@ describe("Core VCS Operations", () => {
       );
 
       // Rollback to first commit
-      await rollbackProjectLocal(projectName, commit1.commitId);
+      await rollbackProject(projectName, commit1.commitId);
 
       // Verify exact file contents match original
       // Our mock restoreFile creates files with hash as content, so we just check they exist
@@ -643,7 +643,7 @@ describe("Core VCS Operations", () => {
 
       // Commit on main
       fs.writeFileSync(path.join(projectPath, "main-file.txt"), "main content");
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Main branch work",
         "main",
@@ -651,7 +651,7 @@ describe("Core VCS Operations", () => {
       );
 
       // Create feature branch
-      await createBranchLocal(projectName, "feature-a");
+      await createBranch(projectName, "feature-a");
       await switchBranch(projectName, "feature-a");
 
       // Work on feature-a
@@ -659,7 +659,7 @@ describe("Core VCS Operations", () => {
         path.join(projectPath, "feature-a-file.txt"),
         "feature a content"
       );
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Feature A work",
         "feature-a",
@@ -670,7 +670,7 @@ describe("Core VCS Operations", () => {
       await switchBranch(projectName, "main");
 
       // Create another feature branch
-      await createBranchLocal(projectName, "feature-b");
+      await createBranch(projectName, "feature-b");
       await switchBranch(projectName, "feature-b");
 
       // Work on feature-b
@@ -678,7 +678,7 @@ describe("Core VCS Operations", () => {
         path.join(projectPath, "feature-b-file.txt"),
         "feature b content"
       );
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Feature B work",
         "feature-b",
@@ -717,7 +717,7 @@ describe("Core VCS Operations", () => {
       const nonExistentProject = "nonexistent-project-xyz";
 
       await expect(
-        commitProjectLocal(
+        commitProject(
           nonExistentProject,
           "Test commit",
           "main",
@@ -730,7 +730,7 @@ describe("Core VCS Operations", () => {
       const nonExistentProject = "nonexistent-project-xyz";
 
       await expect(
-        createBranchLocal(nonExistentProject, "feature-branch")
+        createBranch(nonExistentProject, "feature-branch")
       ).rejects.toThrow();
     });
 
@@ -739,11 +739,11 @@ describe("Core VCS Operations", () => {
       await initProject(projectName, projectPath, {
         author: "test-author",
       });
-      await createBranchLocal(projectName, "feature-branch");
+      await createBranch(projectName, "feature-branch");
 
       // Try to create the same branch again
       await expect(
-        createBranchLocal(projectName, "feature-branch")
+        createBranch(projectName, "feature-branch")
       ).rejects.toThrow();
     });
 
@@ -775,7 +775,7 @@ describe("Core VCS Operations", () => {
       const fakeCommitId = "fake-commit-id-12345";
 
       await expect(
-        rollbackProjectLocal(projectName, fakeCommitId)
+        rollbackProject(projectName, fakeCommitId)
       ).rejects.toThrow();
     });
 
@@ -783,7 +783,7 @@ describe("Core VCS Operations", () => {
       const nonExistentProject = "nonexistent-project-xyz";
 
       await expect(
-        rollbackProjectLocal(nonExistentProject, "some-commit-id")
+        rollbackProject(nonExistentProject, "some-commit-id")
       ).rejects.toThrow();
     });
 
@@ -798,7 +798,7 @@ describe("Core VCS Operations", () => {
 
       // Try to commit with empty message
       await expect(
-        commitProjectLocal(projectName, "", "main", "test-author")
+        commitProject(projectName, "", "main", "test-author")
       ).rejects.toThrow();
     });
 
@@ -813,7 +813,7 @@ describe("Core VCS Operations", () => {
 
       // Try to commit to a branch that doesn't exist
       await expect(
-        commitProjectLocal(
+        commitProject(
           projectName,
           "Test commit",
           "nonexistent-branch",
@@ -845,7 +845,7 @@ describe("Core VCS Operations", () => {
       // Try to commit without making any changes
       // Note: This might not throw depending on implementation,
       // but should at least handle gracefully
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "No changes commit",
         "main",
@@ -869,13 +869,13 @@ describe("Core VCS Operations", () => {
       fs.writeFileSync(path.join(projectPath, "file2.txt"), "content 2");
 
       // Attempt concurrent commits
-      const commit1Promise = commitProjectLocal(
+      const commit1Promise = commitProject(
         projectName,
         "Commit 1",
         "main",
         "test-author"
       );
-      const commit2Promise = commitProjectLocal(
+      const commit2Promise = commitProject(
         projectName,
         "Commit 2",
         "main",
@@ -900,7 +900,7 @@ describe("Core VCS Operations", () => {
       await initProject(projectName, projectPath, {
         author: "test-author",
       });
-      await createBranchLocal(projectName, "feature-branch");
+      await createBranch(projectName, "feature-branch");
 
       // Modify files without committing
       fs.writeFileSync(
@@ -939,7 +939,7 @@ describe("Core VCS Operations", () => {
 
       for (const invalidName of invalidNames) {
         await expect(
-          createBranchLocal(projectName, invalidName)
+          createBranch(projectName, invalidName)
         ).rejects.toThrow();
       }
     });
@@ -971,7 +971,7 @@ describe("Core VCS Operations", () => {
         "another ableton project"
       );
 
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "Should still succeed",
         "main",
@@ -1095,7 +1095,7 @@ describe("Core VCS Operations", () => {
         path.join(projectPath, "test_project_renamed.als")
       );
 
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "renamed the project file",
         "main",
@@ -1115,7 +1115,7 @@ describe("Core VCS Operations", () => {
         "a second file the user hasn't decided about yet"
       );
 
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "added a second file",
         "main",
@@ -1138,7 +1138,7 @@ describe("Core VCS Operations", () => {
 
       await updateProjectLog(projectName, { ignoredFiles: ["second_project.als"] });
 
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "commit with an ignored file present",
         "main",
@@ -1156,7 +1156,7 @@ describe("Core VCS Operations", () => {
 
       await updateProjectLog(projectName, { ignoredFiles: ["Samples"] });
 
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "commit with an ignored folder present",
         "main",
@@ -1174,7 +1174,7 @@ describe("Core VCS Operations", () => {
       const logAfterInit = loadLocalProjectLog(projectName);
       expect(logAfterInit.primaryFile).toBe("test_project.als");
 
-      await commitProjectLocal(projectName, "second commit", "main", "test-author");
+      await commitProject(projectName, "second commit", "main", "test-author");
 
       const logAfterCommit = loadLocalProjectLog(projectName);
       expect(logAfterCommit.primaryFile).toBe("test_project.als");
@@ -1212,7 +1212,7 @@ describe("Core VCS Operations", () => {
 
       // Create tracked file and commit
       fs.writeFileSync(path.join(projectPath, "tracked.txt"), "tracked file");
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Add tracked file",
         "main",
@@ -1224,7 +1224,7 @@ describe("Core VCS Operations", () => {
       fs.writeFileSync(untrackedFile, "USER DATA - DO NOT DELETE");
 
       // Rollback to initial commit
-      await rollbackProjectLocal(projectName, initialCommitId);
+      await rollbackProject(projectName, initialCommitId);
 
       // CRITICAL: the file is not lost: it is in the Trash, unchanged
       expect(fs.existsSync(untrackedFile)).toBe(false);
@@ -1258,7 +1258,7 @@ describe("Core VCS Operations", () => {
         const commitId = log.branches[0].commits[0].commit_id;
 
         // Rollback
-        await rollbackProjectLocal(projectName, commitId);
+        await rollbackProject(projectName, commitId);
 
         // CRITICAL: Parent file must still exist
         expect(fs.existsSync(importantParentFile)).toBe(true);
@@ -1280,7 +1280,7 @@ describe("Core VCS Operations", () => {
       });
 
       fs.writeFileSync(path.join(projectPath, "my-file.txt"), "my content");
-      await commitProjectLocal(projectName, "Add file", "main", "test-author");
+      await commitProject(projectName, "Add file", "main", "test-author");
 
       // Create ANOTHER project file AFTER commit (simulating user having multiple DAW projects)
       // This file is NOT tracked by VCS since it was added after the commit
@@ -1302,7 +1302,7 @@ describe("Core VCS Operations", () => {
       const commitId = log.branches[0].commits[0].commit_id;
 
       // Rollback
-      await rollbackProjectLocal(projectName, commitId);
+      await rollbackProject(projectName, commitId);
 
       // CRITICAL: the other set is in the Trash unchanged, and the rest of the folder is still there
       expect(fs.readFileSync(inTrash("other-song.als")!, "utf-8")).toContain("OTHER ABLETON PROJECT");
@@ -1318,7 +1318,7 @@ describe("Core VCS Operations", () => {
       // Commit with specific files
       fs.writeFileSync(path.join(projectPath, "song1.wav"), "audio data 1");
       fs.writeFileSync(path.join(projectPath, "song2.wav"), "audio data 2");
-      const commit1 = await commitProjectLocal(
+      const commit1 = await commitProject(
         projectName,
         "Add songs",
         "main",
@@ -1327,7 +1327,7 @@ describe("Core VCS Operations", () => {
 
       // Add more files and commit
       fs.writeFileSync(path.join(projectPath, "song3.wav"), "audio data 3");
-      await commitProjectLocal(
+      await commitProject(
         projectName,
         "Add song 3",
         "main",
@@ -1339,7 +1339,7 @@ describe("Core VCS Operations", () => {
       fs.writeFileSync(userFile, "My personal notes - NOT IN VCS");
 
       // Rollback to first commit (should only have song1 and song2)
-      await rollbackProjectLocal(projectName, commit1.commitId);
+      await rollbackProject(projectName, commit1.commitId);
 
       // song3 and the notes aren't in that version: both are in the Trash, nothing is deleted
       expect(fs.existsSync(userFile)).toBe(false);
@@ -1378,7 +1378,7 @@ describe("Core VCS Operations", () => {
         const commitId = log.branches[0].commits[0].commit_id;
 
         // Rollback
-        await rollbackProjectLocal(projectName, commitId);
+        await rollbackProject(projectName, commitId);
 
         // CRITICAL: User data directory should be untouched
         expect(fs.existsSync(userDataDir)).toBe(true);
@@ -1419,7 +1419,7 @@ describe("Core VCS Operations", () => {
           
           // Should throw BEFORE attempting any deletion
           await expect(
-            rollbackProjectLocal(projectName, commitId)
+            rollbackProject(projectName, commitId)
           ).rejects.toThrow('CRITICAL SECURITY');
           
           // Restore original path
@@ -1464,7 +1464,7 @@ describe("Core VCS Operations", () => {
       fs.writeFileSync(path.join(projectPath, "test.txt"), "test content");
 
       // Commit should work using registry path
-      const result = await commitProjectLocal(
+      const result = await commitProject(
         projectName,
         "Test commit",
         "main",
@@ -1490,7 +1490,7 @@ describe("Core VCS Operations", () => {
       const commitId = log.branches[0].commits[0].commit_id;
 
       // Rollback should work using registry path
-      const result = await rollbackProjectLocal(projectName, commitId);
+      const result = await rollbackProject(projectName, commitId);
       expect(result.success).toBe(true);
     });
 
@@ -1501,87 +1501,12 @@ describe("Core VCS Operations", () => {
       expect(nonExistentPath).toBeNull();
     });
 
-    it("should handle migration from old logs with project_path", async () => {
-      // Initialize project normally
-      const { projectId } = await initProject(projectName, projectPath, { author: "test-author" });
-
-      // Setup for migration:
-      // 1. Rename the new log file to legacy format (simulating old state)
-      // 2. Add project_path to it (simulating old data)
-      const newLogPath = path.join(
-        os.homedir(),
-        ".dawlab",
-        "users",
-        "test-user",
-        "logs",
-        `${projectId}-${projectName}.json`
-      );
-      const legacyLogPath = path.join(
-        os.homedir(),
-        ".dawlab",
-        "users",
-        "test-user",
-        "logs",
-        `${projectName}.json`
-      );
-      
-      const log = JSON.parse(fs.readFileSync(newLogPath, "utf-8"));
-      log.project_path = projectPath; // Add old field
-      
-      fs.writeFileSync(legacyLogPath, JSON.stringify(log, null, 2));
-      fs.unlinkSync(newLogPath);
-
-      // Run migration by passing the log object directly
-      const { migrateProjectPathToRegistry } = await import('../core/registry');
-      await migrateProjectPathToRegistry(log);
-
-      // Verify path is in registry
-      const { getProjectPath } = await import('../core/registry');
-      const retrievedPath = getProjectPath(projectName);
-      expect(retrievedPath).toBe(projectPath);
-
-      // Verify migration happened (file should be back at new path or updated)
-      // The migration logic in registry.ts modifies the registry and saves the log.
-      // saveProjectLog handles moving it to the correct path if ID exists.
-      
-      const finalLogPath = path.join(
-        os.homedir(),
-        ".dawlab",
-        "users",
-        "test-user",
-        "logs",
-        `${projectId}-${projectName}.json`
-      );
-      
-      // Check if new file exists (it should be recreated/moved by saveProjectLog)
-      const finalLog = JSON.parse(fs.readFileSync(finalLogPath, "utf-8"));
-      expect(finalLog.project_path).toBeUndefined();
-    });
-
-    it("should not fail migration if project already in registry", async () => {
-      // Initialize project (already in registry)
-      await initProject(projectName, projectPath, { author: "test-author" });
-
-      // Create a log object with project_path (simulating old format)
-      const { migrateProjectPathToRegistry } = await import('../core/registry');
-      const mockLog = {
-        project_name: projectName,
-        project_path: projectPath,
-        id: 'local-id',
-        current_branch: 'main',
-        branches: []
-      };
-      
-      // Should not throw even if already in registry
-      await expect(migrateProjectPathToRegistry(mockLog)).resolves.not.toThrow();
-    });
-
     it("should handle branch operations with registry path", async () => {
       // Initialize project
       await initProject(projectName, projectPath, { author: "test-author" });
 
       // Create branch should work with registry path
-      const result = await createBranchLocal(projectName, "feature-branch");
+      const result = await createBranch(projectName, "feature-branch");
       expect(result.success).toBe(true);
 
       // Switch branch should work with registry path
@@ -1594,17 +1519,17 @@ describe("Core VCS Operations", () => {
 
       // Commit should fail
       await expect(
-        commitProjectLocal(nonExistentProject, "Test", "main", "test-author")
+        commitProject(nonExistentProject, "Test", "main", "test-author")
       ).rejects.toThrow();
 
       // Rollback should fail
       await expect(
-        rollbackProjectLocal(nonExistentProject, "fake-commit-id")
+        rollbackProject(nonExistentProject, "fake-commit-id")
       ).rejects.toThrow();
 
       // Branch creation should fail
       await expect(
-        createBranchLocal(nonExistentProject, "feature")
+        createBranch(nonExistentProject, "feature")
       ).rejects.toThrow();
     });
 
@@ -1643,7 +1568,7 @@ describe("Core VCS Operations", () => {
 
       // Make some commits
       fs.writeFileSync(path.join(projectPath, "file1.txt"), "content 1");
-      await commitProjectLocal(projectName, "Commit 1", "main", "test-author");
+      await commitProject(projectName, "Commit 1", "main", "test-author");
 
       // Verify it exists in registry
       const registryPath = path.join(os.homedir(), ".dawlab", "users", "test-user", "registry.json");
@@ -1652,7 +1577,7 @@ describe("Core VCS Operations", () => {
       // expect(registry[projectName]).toBeDefined();
 
       // Delete project
-      const result = await deleteProjectLocal(projectName);
+      const result = await deleteProject(projectName);
       expect(result.success).toBe(true);
       expect(result.message).toContain("deleted successfully");
 
@@ -1742,7 +1667,7 @@ describe("Core VCS Operations", () => {
 
     it("should set, dedupe and clear version tags on a commit", async () => {
       await initProject(projectName, projectPath, { author: "test-author" });
-      await commitProjectLocal(projectName, "First mix", "main", "test-author");
+      await commitProject(projectName, "First mix", "main", "test-author");
       const commitId = loadLocalProjectLog(projectName).branches[0].commits[0].commit_id;
 
       expect(setCommitTags(projectName, commitId, ["Rough Mix", " Rough Mix ", "Vocals"]))
