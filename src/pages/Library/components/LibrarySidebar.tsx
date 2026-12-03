@@ -72,7 +72,7 @@ export function LibrarySidebar({ folders, currentFolderId, onNavigate }: Props) 
                 type="button"
                 className={`lib-sidebar-item ${activeTop === f.id || currentFolderId === f.id ? 'is-active' : ''}`}
                 onClick={() => onNavigate(f.id)}
-                title={closed ? `${f.name} · access closed, your copies are still here` : `${f.name} · ${listening ? 'listener' : s.role === 'owner' ? 'you share it' : 'collaborator'}`}
+                title={closed ? `${f.name} · access closed, your copies are still here` : `${f.name} · ${listening ? 'listener' : s.role === 'owner' ? 'you share it' : s.role === 'admin' ? 'admin' : 'collaborator'}`}
               >
                 {listening ? <Headphones size={15} aria-hidden /> : <Users size={15} aria-hidden />}
                 <span>{f.name}</span>

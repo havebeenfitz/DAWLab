@@ -209,7 +209,17 @@ export function parseShareLink(link: string): { hubUrl: string; token: string } 
 // ------------------------------------------------------------ spaces (shared folders)
 
 /** A member's role in a space. See docs/hub-spaces.md. */
-export type SpaceRole = 'owner' | 'edit' | 'listen'
+export type SpaceRole = 'owner' | 'admin' | 'edit' | 'listen'
+
+/** Roles an invite can give. Admins are promoted after they join. */
+export type InviteRole = 'edit' | 'listen'
+
+/** Roles the owner or an admin can give a member. */
+export const ASSIGNABLE_ROLES = ['admin', 'edit', 'listen'] as const
+export type AssignableRole = typeof ASSIGNABLE_ROLES[number]
+
+/** Owner and admins manage the folder: people, invites, project names, deleting projects. */
+export const canManage = (role: SpaceRole | null | undefined) => role === 'owner' || role === 'admin'
 
 export interface SpaceInfo {
   id: string
@@ -277,7 +287,7 @@ export type JoinResponse = CreateSpaceResponse
 /** GET /api/space/invites: one entry. The code itself is never returned again. */
 export interface InviteInfo {
   id: string
-  role: Exclude<SpaceRole, 'owner'>
+  role: InviteRole
   expiresAt: string
   maxUses: number
   uses: number
@@ -287,7 +297,7 @@ export interface InviteInfo {
 export interface CreatedInvite {
   id: string
   code: string
-  role: Exclude<SpaceRole, 'owner'>
+  role: InviteRole
   expiresAt: string
   maxUses: number
 }
@@ -295,8 +305,8 @@ export interface CreatedInvite {
 /** POST /api/invite/peek (200): what a code would join, without using it up. */
 export interface InvitePreview {
   space: { id: string; name: string }
-  role: Exclude<SpaceRole, 'owner'>
-  /** Name of the member who created the invite (the owner). */
+  role: InviteRole
+  /** Name of the member who created the invite. */
   invitedBy: string
   projectCount: number
   memberCount: number

@@ -13,10 +13,11 @@ empty `404` (`Content-Length: 0`, `Connection: close`).
 | Role     | Projects: files, versions | Previews | Manage people and invites |
 |----------|---------------------------|----------|---------------------------|
 | `owner`  | read + write              | yes      | yes                       |
+| `admin`  | read + write              | yes      | yes                       |
 | `edit`   | read + write              | yes      | no                        |
 | `listen` | no                        | yes      | no                        |
 
-A space has exactly one owner, the member who created it.
+A space has exactly one owner, the member who created it. The owner or an admin can make any other member an admin (`PATCH /api/space/members/:id` with `role: "admin"`) and take it back. Admins can do everything the owner can (rename the folder and its projects, delete projects, invite, change roles, remove people, see server space) except deleting the space (`DELETE /api/space`, "Stop sharing"), and nobody can change or remove the owner. Invites give `edit` or `listen` only.
 
 ## Tokens and storage
 
@@ -51,18 +52,18 @@ All bodies are JSON. Errors that a caller without access could use to probe the 
 | POST | `/api/spaces` | `X-Hub-Key` | `{ name, memberName }` | `201 { space, me, token }`. The key is checked first (bad key: hidden 404); then a blank `name` or `memberName` is `400 { error }` with nothing created, so the app can use it as a "test connection". |
 | GET | `/api/space` | member | – | `{ space, me, members, projects }` |
 | GET | `/api/space/events` | member | – | `200 text/event-stream`, see [Change events](#change-events). |
-| PATCH | `/api/space` | owner | `{ name }` | `{ space }` |
+| PATCH | `/api/space` | owner/admin | `{ name }` | `{ space }` |
 | DELETE | `/api/space` | owner | – | `204`. Deletes every member token and marks the space deleted. |
-| PATCH | `/api/space/members/:memberId` | owner | `{ role: "edit" \| "listen" }` | `{ member }`. The owner's role can't be changed. |
-| DELETE | `/api/space/members/:memberId` | owner, or the member themself (leaving) | – | `204`. The owner can't remove themself; they use `DELETE /api/space`. |
-| GET | `/api/space/invites` | owner | – | `[{ id, role, expiresAt, maxUses, uses }]`. Codes are never returned again. |
-| POST | `/api/space/invites` | owner | `{ role, expiresInDays?, maxUses? }` | `201 { id, code, role, expiresAt, maxUses }` |
-| DELETE | `/api/space/invites/:inviteId` | owner | – | `204` |
+| PATCH | `/api/space/members/:memberId` | owner/admin | `{ role: "admin" \| "edit" \| "listen" }` | `{ member }`. The owner's role can't be changed. |
+| DELETE | `/api/space/members/:memberId` | owner/admin, or the member themself (leaving) | – | `204`. The owner can't remove themself; they use `DELETE /api/space`. |
+| GET | `/api/space/invites` | owner/admin | – | `[{ id, role, expiresAt, maxUses, uses }]`. Codes are never returned again. |
+| POST | `/api/space/invites` | owner/admin | `{ role, expiresInDays?, maxUses? }` | `201 { id, code, role, expiresAt, maxUses }` |
+| DELETE | `/api/space/invites/:inviteId` | owner/admin | – | `204` |
 | POST | `/api/join` | invite code in body | `{ code, memberName }` | `200 { space, me, token }`. A bad, expired or used-up code gets the hidden 404. Rate limited per IP: 10 failures per 15 minutes, then everything is the hidden 404 until the window passes. Malformed JSON is also the hidden 404. A valid code with a bad `memberName` is `400 { error }` and doesn't use the code up. |
 | POST | `/api/invite/peek` | invite code in body | `{ code }` | `200 { space: { id, name }, role, invitedBy, projectCount, memberCount, expiresAt }` (`InvitePreview`). Doesn't use the code up. Anything else is the hidden 404; failed peeks count toward the same per-IP limit as `/api/join`. |
-| POST | `/api/space/projects` | owner/edit | `{ log }` (same as the old create) | `201 { project: { id, name, daw, addedAt, addedBy } }` |
-| DELETE | `/api/space/projects/:projectId` | owner | – | `204`. Removes the project from the space. |
-| * | `/api/space/projects/:projectId/...` | member | – | Same sub-routes and semantics as `/api/project/...`: `GET ''`, `PUT log`, `POST objects/missing`, `PUT\|GET\|HEAD objects/:hash`, `PUT\|GET commits/:cid/filemap`. `GET\|POST commits/:cid/comments` is a stub that answers `[]` and stores nothing, for apps older than 1.8. Write and filemap routes need owner/edit. `GET ''` returns `{ role, log }`, with `role` mapped `owner` → `edit`. |
+| POST | `/api/space/projects` | owner/admin/edit | `{ log }` (same as the old create) | `201 { project: { id, name, daw, addedAt, addedBy } }` |
+| DELETE | `/api/space/projects/:projectId` | owner/admin | – | `204`. Removes the project from the space. |
+| * | `/api/space/projects/:projectId/...` | member | – | Same sub-routes and semantics as `/api/project/...`: `GET ''`, `PUT log`, `POST objects/missing`, `PUT\|GET\|HEAD objects/:hash`, `PUT\|GET commits/:cid/filemap`. `GET\|POST commits/:cid/comments` is a stub that answers `[]` and stores nothing, for apps older than 1.8. Write and filemap routes need owner/admin/edit. `GET ''` returns `{ role, log }`, with `role` mapped `owner` and `admin` → `edit`. |
 
 Validation: `name` (space) is trimmed, 1–100 characters; `memberName` is trimmed, 1–60 characters. Invite `expiresInDays` and `maxUses` must be whole numbers in range or are `400`. `GET /api/space/invites` lists every invite the owner hasn't revoked, expired and used-up ones included (compare `expiresAt` and `uses`/`maxUses`).
 

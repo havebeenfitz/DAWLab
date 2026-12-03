@@ -7,7 +7,7 @@
  */
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { isCommitId, type HubEvent, type HubRole, type InvitePreview, type JoinResponse, type SpaceResponse } from '../../shared/hub-protocol.ts'
+import { ASSIGNABLE_ROLES, canManage, isCommitId, type HubEvent, type HubRole, type InvitePreview, type JoinResponse, type SpaceResponse } from '../../shared/hub-protocol.ts'
 import type { Storage } from './storage.ts'
 import {
   HIDDEN, HttpError, checkHubKey, clientIp, createFailureLimiter, displayName, isId, nowIso, readJson, requestToken,
@@ -56,6 +56,10 @@ export function createSpaceRoutes(opts: SpaceOptions) {
 
   const requireOwner = (c: Caller) => {
     if (c.member.role !== 'owner') throw new HttpError(403, 'Only the owner of this folder can do that')
+  }
+  /** Owner or admin. */
+  const requireManager = (c: Caller) => {
+    if (!canManage(c.member.role)) throw new HttpError(403, 'Only the owner or an admin of this folder can do that')
   }
   const requireWriter = (c: Caller) => {
     if (c.member.role === 'listen') throw new HttpError(403, 'You can listen in this folder, not change it')
@@ -133,13 +137,13 @@ export function createSpaceRoutes(opts: SpaceOptions) {
   async function routeMembers(c: Caller, memberId: string, req: Req, res: Res) {
     const method = req.method
     if (method === 'PATCH') {
-      requireOwner(c)
+      requireManager(c)
       const role = (await readJson(req))?.role
-      if (role !== 'edit' && role !== 'listen') throw new HttpError(400, 'Role must be edit or listen')
+      if (!ASSIGNABLE_ROLES.includes(role)) throw new HttpError(400, 'Role must be admin, edit or listen')
       return send(res, 200, { member: toMember(await store.setRole(c.space.id, memberId, role)) })
     }
     if (method === 'DELETE') {
-      if (c.member.role !== 'owner' && c.member.id !== memberId) throw new HttpError(403, 'Only the owner of this folder can do that')
+      if (c.member.id !== memberId) requireManager(c)
       await store.removeMember(c.space.id, memberId)
       return send(res, 204)
     }
@@ -182,7 +186,7 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     if (!isId(projectId)) throw HIDDEN
     if (rest.length === 1 && req.method === 'DELETE') {
       if (!(await store.projects(c.space.id)).some((p) => p.id === projectId)) throw HIDDEN
-      requireOwner(c)
+      requireManager(c)
       await store.removeProject(c.space.id, projectId)
       // Deleted for good: its versions and files go too, so the space comes back.
       await storage.deletePrefix(keys.project(projectId))
@@ -190,7 +194,7 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     }
     if (rest.length === 1 && req.method === 'PATCH') {
       if (!(await store.projects(c.space.id)).some((p) => p.id === projectId)) throw HIDDEN
-      requireOwner(c)
+      requireManager(c)
       const name = displayName((await readJson(req))?.name, 'Project name', 120)
       if (/[\\/:*?"<>|\p{Cc}]/u.test(name) || name.startsWith('.')) throw new HttpError(400, 'That name can’t be used for a folder')
       await projectRoutes.rename(projectId, name)
@@ -229,12 +233,12 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     if (rest.length === 0) {
       if (method === 'GET') return getSpace(c, res)
       if (method === 'PATCH') {
-        requireOwner(c)
+        requireManager(c)
         const name = displayName((await readJson(req))?.name, 'Folder name', 100)
         return send(res, 200, { space: toSpaceInfo(await store.renameSpace(c.space.id, name)) })
       }
       if (method === 'DELETE') {
-        requireOwner(c)
+        requireOwner(c) // stopping the share stays the owner's alone
         await invites.removeAll(c.space.id)
         await store.deleteSpace(c.space.id)
         return send(res, 204)
@@ -244,22 +248,22 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     if (rest[0] === 'members' && rest.length === 2 && isId(rest[1])) return routeMembers(c, rest[1], req, res)
     if (rest[0] === 'invites' && rest.length === 1) {
       if (method === 'GET') {
-        requireOwner(c)
+        requireManager(c)
         return send(res, 200, await invites.list(c.space.id))
       }
       if (method === 'POST') {
-        requireOwner(c)
+        requireManager(c)
         return send(res, 201, await invites.create(c.space.id, c.member.id, await readJson(req)))
       }
     }
     if (rest[0] === 'invites' && rest.length === 2 && isId(rest[1]) && method === 'DELETE') {
-      requireOwner(c)
+      requireManager(c)
       await invites.revoke(c.space.id, rest[1])
       return send(res, 204)
     }
     if (rest[0] === 'storage' && rest.length === 1 && method === 'GET') {
-      // Only the owner sees how full the server is.
-      requireOwner(c)
+      // Only the owner and admins see how full the server is.
+      requireManager(c)
       const space = storage.diskSpace ? await storage.diskSpace() : null
       return send(res, 200, { kind: storage.kind, ...(space ?? { totalBytes: null, freeBytes: null }) })
     }

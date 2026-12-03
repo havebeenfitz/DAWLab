@@ -1,5 +1,5 @@
 /** Storage keys and the server-side records kept under them (see docs/hub-spaces.md). */
-import type { HubRole, SpaceRole } from '../../shared/hub-protocol.ts'
+import type { HubRole, InviteRole, SpaceRole } from '../../shared/hub-protocol.ts'
 import { sha256 } from './http-util.ts'
 
 export const keys = {
@@ -65,7 +65,7 @@ export interface MemberRecord {
 export interface InviteRecord {
   id: string
   codeHash: string
-  role: Exclude<SpaceRole, 'owner'>
+  role: InviteRole
   createdAt: string
   expiresAt: string
   maxUses: number

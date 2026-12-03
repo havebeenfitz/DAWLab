@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Copy, Check, Link2, RefreshCw, UserMinus } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import {
-  hub, errorText, onHubProgress, relativeTime, roleHint, roleLabel,
-  type CreatedInvite, type InviteInfo, type InviteRole, type SharedFolder, type SpaceDetails, type SyncStatus,
+  hub, canManage, errorText, onHubProgress, relativeTime, roleHint, roleLabel,
+  type AssignableRole, type CreatedInvite, type InviteInfo, type InviteRole, type SharedFolder, type SpaceDetails, type SyncStatus,
 } from './hub';
 import './Sharing.css';
 
@@ -34,6 +34,8 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
   const [confirming, setConfirming] = useState<Confirming>(null);
 
   const isOwner = shared?.role === 'owner';
+  /** Owner or admin: invites, people, server space. Only the owner can stop sharing. */
+  const manages = canManage(shared?.role);
 
   const load = useCallback(async () => {
     if (!folderId) return;
@@ -46,7 +48,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
     try {
       const d = await hub.details(folderId);
       setDetails(d);
-      if (d.me.role === 'owner') {
+      if (canManage(d.me.role)) {
         setInvites(await hub.listInvites(folderId));
         hub.serverStorage(folderId).then(setStorage).catch(() => setStorage(null));
       }
@@ -90,7 +92,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
     if (created?.id === inviteId) setCreated(null);
   });
 
-  const changeRole = (memberId: string, role: InviteRole) => run(async () => {
+  const changeRole = (memberId: string, role: AssignableRole) => run(async () => {
     await hub.changeRole(folderId, memberId, role);
     await load();
   });
@@ -146,7 +148,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
     >
       {!shared && <NotSharedBody server={server} onClose={onClose} />}
 
-      {shared && isOwner && (
+      {shared && manages && (
         <section className="share-section" aria-label="Invite people">
           <div className="ui-label">Invite people as</div>
           <div className="ui-segmented" role="group" aria-label="Role for new people">
@@ -167,7 +169,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
         </section>
       )}
 
-      {shared && isOwner && invites.length > 0 && (
+      {shared && manages && invites.length > 0 && (
         <section className="share-section" aria-label="Open invites">
           <div className="ui-label">Open invites</div>
           <ul className="share-list">
@@ -186,7 +188,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
         </section>
       )}
 
-      {shared && isOwner && storage?.totalBytes != null && storage.freeBytes != null && (
+      {shared && manages && storage?.totalBytes != null && storage.freeBytes != null && (
         <ServerStorage totalBytes={storage.totalBytes} freeBytes={storage.freeBytes} />
       )}
 
@@ -200,15 +202,17 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
                 <span className="share-row-main">
                   {m.name}{m.id === shared.memberId ? ' (you)' : ''}
                 </span>
-                {isOwner && m.role !== 'owner' ? (
+                {manages && m.role !== 'owner' && m.id !== shared.memberId ? (
                   <>
                     <select
                       className="share-role-select"
                       value={m.role}
-                      onChange={(e) => changeRole(m.id, e.target.value as InviteRole)}
+                      onChange={(e) => changeRole(m.id, e.target.value as AssignableRole)}
                       disabled={busy}
                       aria-label={`Role of ${m.name}`}
+                      title={roleHint[m.role as AssignableRole]}
                     >
+                      <option value="admin">{roleLabel.admin}</option>
                       <option value="edit">{roleLabel.edit}</option>
                       <option value="listen">{roleLabel.listen}</option>
                     </select>
@@ -258,7 +262,7 @@ function NotSharedBody({ server, onClose }: { server: { hubUrl: string; hasKey: 
   }
   return (
     <ul className="share-points">
-      <li>You choose who can change projects (collaborators) and who can only listen (listeners).</li>
+      <li>You choose who can change projects (collaborators) and who can only listen (listeners). Later you can make anyone an admin, who manages the folder with you.</li>
       <li>New projects you add to this folder are shared too. Versions sync on their own.</li>
       <li>You can remove people or stop sharing at any time. Everyone keeps their copies.</li>
       {server?.hubUrl && <li className="ui-hint">Server: {server.hubUrl}</li>}
@@ -268,7 +272,7 @@ function NotSharedBody({ server, onClose }: { server: { hubUrl: string; hasKey: 
 
 const gb = (n: number) => `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0)} GB`;
 
-/** Owner only: how much room is left on the server. */
+/** Owner and admins only: how much room is left on the server. */
 function ServerStorage({ totalBytes, freeBytes }: { totalBytes: number; freeBytes: number }) {
   const used = totalBytes > 0 ? (totalBytes - freeBytes) / totalBytes : 0;
   const level = used >= 0.95 ? 'danger' : used >= 0.8 ? 'warning' : '';
@@ -278,7 +282,7 @@ function ServerStorage({ totalBytes, freeBytes }: { totalBytes: number; freeByte
       <div className="share-storage-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}>
         <div className={`share-storage-fill ${level}`} style={{ width: `${Math.min(100, used * 100)}%` }} />
       </div>
-      <p className="ui-hint">{gb(freeBytes)} free of {gb(totalBytes)}. Only you see this.</p>
+      <p className="ui-hint">{gb(freeBytes)} free of {gb(totalBytes)}. Only the owner and admins see this.</p>
     </section>
   );
 }

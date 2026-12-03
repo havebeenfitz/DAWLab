@@ -1,5 +1,6 @@
 import { hubFetch } from './hub-fetch'
 import type { TransferProgress } from '../../shared/transfer-progress'
+import type { AssignableRole } from '../../shared/hub-protocol'
 import os from 'os'
 import path from 'path'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
@@ -134,7 +135,7 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
   ipcMain.handle('hub-create-invite', (_ev, folderId: string, role: 'edit' | 'listen', days?: number, uses?: number) =>
     createInvite(folderId, role, days, uses))
   ipcMain.handle('hub-revoke-invite', (_ev, folderId: string, inviteId: string) => revokeInvite(folderId, inviteId).then(() => true))
-  ipcMain.handle('hub-change-role', (_ev, folderId: string, memberId: string, role: 'edit' | 'listen') =>
+  ipcMain.handle('hub-change-role', (_ev, folderId: string, memberId: string, role: AssignableRole) =>
     changeMemberRole(folderId, memberId, role))
   ipcMain.handle('hub-remove-member', (_ev, folderId: string, memberId: string) => removeMember(folderId, memberId).then(() => true))
   ipcMain.handle('hub-leave-space', (_ev, folderId: string) => leaveSpace(folderId).then(() => true))

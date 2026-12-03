@@ -61,6 +61,7 @@ import { registerHubIpc } from "./sync/ipc";
 import { registerNotificationIpc } from "./notify/ipc";
 import { removeProjectsFromLibrary, type RemoveTarget } from "./library/remove-projects";
 import { cleanUpPreviewProjects } from "./library/preview-cleanup";
+import { canManage } from "../shared/hub-protocol";
 import { removeProjectFromSpace, forgetSharedProject, sharedProjectNames, renameAnyProject, findSharedProject } from "./sync/spaces-client";
 import { getVersionChanges, getUnsavedVersionChanges, UNSAVED_ID } from "./dawvcs/operations/version-changes";
 import { getWorkingChanges, discardWorkingChanges } from "./dawvcs/operations/discard";
@@ -1386,7 +1387,7 @@ ipcMain.handle(
       const newFolderName = path.basename(newPath);
       if (oldPath && path.basename(oldPath) === projectName && newFolderName !== projectName) {
         const shared = findSharedProject(projectName);
-        if (!shared || shared.space.role === "owner") {
+        if (!shared || canManage(shared.space.role)) {
           try {
             const renamed = await renameAnyProject(projectName, newFolderName);
             return { success: true, projectType: "owned", renamedTo: renamed.name };

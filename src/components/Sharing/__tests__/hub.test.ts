@@ -154,8 +154,8 @@ describe('errorText', () => {
 
 describe('labels', () => {
   it('names every role', () => {
-    expect(roleLabel).toEqual({ owner: 'Owner', edit: 'Collaborator', listen: 'Listener' });
-    expect(Object.keys(roleHint)).toEqual(['edit', 'listen']);
+    expect(roleLabel).toEqual({ owner: 'Owner', admin: 'Admin', edit: 'Collaborator', listen: 'Listener' });
+    expect(Object.keys(roleHint)).toEqual(['admin', 'edit', 'listen']);
   });
 });
 

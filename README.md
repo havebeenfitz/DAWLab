@@ -50,7 +50,7 @@ For Logic Pro projects DAWLab reads the project itself, so a version says what c
 1. Connect your hub once in **Settings > DAWLab server** (address and hub key).
 2. Right-click a Library folder and choose **Share**. Every project in it is uploaded with its versions.
 3. Create an invite as **Collaborator** (opens projects, saves versions) or **Listener** (plays previews). Send the code privately.
-4. The folder owner always sees the open invite codes in the Share dialog. **Revoke** cancels a code; people who already joined stay. To remove someone, use the button next to their name.
+4. The folder owner always sees the open invite codes in the Share dialog. **Revoke** cancels a code; people who already joined stay. To remove someone, use the button next to their name. To share the work of running the folder, set someone's role to **Admin**: admins can invite, change roles, remove people, rename and delete projects, just like the owner. Only the owner can stop sharing.
 
 ### Joining with a code
 

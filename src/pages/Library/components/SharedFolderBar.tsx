@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Users, Headphones, RefreshCw, AlertCircle, Lock, OctagonX } from 'lucide-react';
-import { useSharing, roleLabel, relativeTime, hub, errorText } from '@/components/Sharing';
+import { useSharing, roleLabel, relativeTime, hub, errorText, canManage } from '@/components/Sharing';
 import type { SharedFolder } from '@/components/Sharing';
 import { TransferBar } from '@/components/Sharing/TransferBar';
 import './LibrarySidebar.css';
@@ -57,7 +57,7 @@ export function SharedFolderBar({ folderId }: { folderId: string }) {
         </button>
       )}
       <button type="button" className="ui-btn ui-btn-sm" onClick={() => shareFolder(folderId, shared.name)}>
-        {shared.role === 'owner' ? 'Invite & manage' : 'People'}
+        {canManage(shared.role) ? 'Invite & manage' : 'People'}
       </button>
     </div>
   );

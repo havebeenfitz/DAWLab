@@ -1,6 +1,6 @@
 /** Read-modify-write of a space's members, projects and meta, each under its own lock. */
 import crypto from 'node:crypto'
-import type { SpaceInfo, SpaceMe, SpaceMember, SpaceProject, SpaceRole } from '../../shared/hub-protocol.ts'
+import type { AssignableRole, SpaceInfo, SpaceMe, SpaceMember, SpaceProject, SpaceRole } from '../../shared/hub-protocol.ts'
 import type { Storage } from './storage.ts'
 import { HttpError, newToken, nowIso, sha256, withLock } from './http-util.ts'
 import {
@@ -66,7 +66,7 @@ export function createSpaceStore(storage: Storage) {
     return { member, token }
   }
 
-  async function setRole(spaceId: string, memberId: string, role: 'edit' | 'listen'): Promise<MemberRecord> {
+  async function setRole(spaceId: string, memberId: string, role: AssignableRole): Promise<MemberRecord> {
     return updateMembers(spaceId, (list) => {
       const target = list.find((m) => m.id === memberId)
       if (!target) throw new HttpError(404, 'That person is no longer in this folder')

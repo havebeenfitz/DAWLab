@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
-import { useSharing } from '@/components/Sharing';
+import { useSharing, canManage } from '@/components/Sharing';
 import { notify, errorMessage } from '@/lib/notify';
 
 interface Target { name: string; folderId?: string | null }
 
 /**
  * Renames a project with its folder and DAW file. In a shared folder only its
- * owner can, and the new name reaches everyone in the folder.
+ * owner or an admin can, and the new name reaches everyone in the folder.
  */
 export function useRenameProject(reload: () => void | Promise<void>) {
   const sharing = useSharing();
@@ -14,11 +14,11 @@ export function useRenameProject(reload: () => void | Promise<void>) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
 
-  /** Whether this Mac may rename it: anyone their own, only the owner in a shared folder. */
+  /** Whether this Mac may rename it: anyone their own, only the owner or an admin in a shared folder. */
   const canRename = useCallback((project: Target | undefined) => {
     if (!project) return false;
     const folder = project.folderId ? sharing.folders[project.folderId] : undefined;
-    return !folder || (folder.role === 'owner' && !folder.accessClosed);
+    return !folder || (canManage(folder.role) && !folder.accessClosed);
   }, [sharing.folders]);
 
   const open = useCallback((project: Target) => { setTarget(project); setValue(project.name); }, []);

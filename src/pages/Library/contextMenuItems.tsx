@@ -62,7 +62,7 @@ interface ProjectMenuActions {
   /** Label count: how many selected projects the removal applies to. Absent when not allowed. */
   removeCount?: number;
   removeFromLibrary?: () => void;
-  /** Folder owner only: deletes the shared project from the server for everyone. */
+  /** Folder owner or admin only: deletes the shared project from the server for everyone. */
   deleteFromServer?: () => void;
 }
 

@@ -206,6 +206,14 @@ describe('ShareFolderDialog: owner', () => {
     await waitFor(() => expect(invokeCalls('hub-space-details').length).toBeGreaterThan(detailsBefore));
   });
 
+  it('promotes someone to admin', async () => {
+    await renderDialog({ shared, routes: { 'hub-change-role': () => undefined } });
+    const select = within(screen.getByRole('region', { name: 'People' })).getByLabelText('Role of Bob');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Admin', 'Collaborator', 'Listener']);
+    fireEvent.change(select, { target: { value: 'admin' } });
+    await waitFor(() => expect(invokeCalls('hub-change-role')).toEqual([['f1', 'm2', 'admin']]));
+  });
+
   it('asks before removing someone, then removes them', async () => {
     const { onChanged } = await renderDialog({ shared, routes: { 'hub-remove-member': () => true } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove Bob' }));
@@ -303,6 +311,28 @@ describe('ShareFolderDialog: owner', () => {
     const { onClose } = await renderDialog({ shared });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('ShareFolderDialog: admin', () => {
+  const admin = { ...bob, role: 'admin' as const };
+  const shared = sharedFolder({ role: 'admin', memberId: 'm2', members: [owner, admin, cleo] });
+
+  it('manages invites and people like the owner, but leaves instead of stopping the share', async () => {
+    await renderDialog({ shared, routes: { 'hub-list-invites': () => [invite], 'hub-change-role': () => undefined } });
+    expect(screen.getByText('Admin · 3 people')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Invite people' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Open invites' })).toBeInTheDocument();
+    const people = screen.getByRole('region', { name: 'People' });
+    expect(within(people).getByText('Bob (you)')).toBeInTheDocument();
+    expect(within(people).queryByLabelText('Role of Bob')).not.toBeInTheDocument();
+    expect(within(people).queryByLabelText('Role of Ann')).not.toBeInTheDocument();
+    expect(within(people).queryByRole('button', { name: 'Remove Ann' })).not.toBeInTheDocument();
+    expect(within(people).getByRole('button', { name: 'Remove cleo' })).toBeInTheDocument();
+    fireEvent.change(within(people).getByLabelText('Role of cleo'), { target: { value: 'admin' } });
+    await waitFor(() => expect(invokeCalls('hub-change-role')).toEqual([['f1', 'm3', 'admin']]));
+    expect(screen.queryByRole('button', { name: 'Stop sharing' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Leave folder' })).toBeInTheDocument();
   });
 });
 

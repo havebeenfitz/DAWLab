@@ -325,6 +325,44 @@ describe('roles', () => {
     expect((await call('GET', '/api/space', { token: owner.token })).json.members.map((m: any) => m.name)).toEqual(['Alice', 'Cara'])
   })
 
+  it('the owner can promote a member to admin, who then manages the folder like the owner', async () => {
+    const { owner, editor, listener, projectId, p, log } = await setup()
+    const up = await call('PATCH', `/api/space/members/${editor.me.id}`, { token: owner.token, body: { role: 'admin' } })
+    expect(up.status).toBe(200)
+    expect(up.json.member.role).toBe('admin')
+    const t = editor.token
+    expect((await call('GET', '/api/space', { token: t })).json.me.role).toBe('admin')
+    expect((await call('GET', p, { token: t })).json.role).toBe('edit')
+    expect((await call('PUT', `${p}/log`, { token: t, body: log })).status).toBe(200)
+    expect((await call('GET', '/api/space/invites', { token: t })).status).toBe(200)
+    const inv = await invite(t, { role: 'listen' })
+    expect((await call('DELETE', `/api/space/invites/${inv.id}`, { token: t })).status).toBe(204)
+    expect((await call('GET', '/api/space/storage', { token: t })).status).toBe(200)
+    expect((await call('PATCH', '/api/space', { token: t, body: { name: 'Renamed by admin' } })).status).toBe(200)
+    expect((await call('PATCH', `/api/space/projects/${projectId}`, { token: t, body: { name: 'Song 2' } })).status).toBe(200)
+    // Admins promote and demote others, but never touch the owner and can't stop sharing.
+    expect((await call('PATCH', `/api/space/members/${listener.me.id}`, { token: t, body: { role: 'admin' } })).status).toBe(200)
+    expect((await call('PATCH', `/api/space/members/${listener.me.id}`, { token: t, body: { role: 'listen' } })).status).toBe(200)
+    expect((await call('PATCH', `/api/space/members/${owner.me.id}`, { token: t, body: { role: 'edit' } })).status).toBe(400)
+    expect((await call('DELETE', `/api/space/members/${owner.me.id}`, { token: t })).status).toBe(400)
+    expect((await call('DELETE', '/api/space', { token: t })).status).toBe(403)
+    expect((await call('DELETE', `/api/space/projects/${projectId}`, { token: t })).status).toBe(204)
+    expect((await call('DELETE', `/api/space/members/${listener.me.id}`, { token: t })).status).toBe(204)
+
+    // Demoted back: the admin rights are gone at once.
+    expect((await call('PATCH', `/api/space/members/${editor.me.id}`, { token: owner.token, body: { role: 'edit' } })).status).toBe(200)
+    expect((await call('GET', '/api/space/invites', { token: t })).status).toBe(403)
+    expect((await call('PATCH', '/api/space', { token: t, body: { name: 'Nope' } })).status).toBe(403)
+  })
+
+  it('an admin can leave; invites cannot make admins', async () => {
+    const { owner, editor } = await setup()
+    expect((await call('POST', '/api/space/invites', { token: owner.token, body: { role: 'admin' } })).status).toBe(400)
+    await call('PATCH', `/api/space/members/${editor.me.id}`, { token: owner.token, body: { role: 'admin' } })
+    expect((await call('DELETE', `/api/space/members/${editor.me.id}`, { token: editor.token })).status).toBe(204)
+    expectHidden(await call('GET', '/api/space', { token: editor.token }))
+  })
+
   it('the owner cannot be removed; members can leave', async () => {
     const { owner, listener } = await setup()
     const r = await call('DELETE', `/api/space/members/${owner.me.id}`, { token: owner.token })

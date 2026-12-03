@@ -5,7 +5,7 @@ import { useOptionalSharing } from '@/components/Sharing/SharingContext';
 export interface ProjectAccess {
   /** The shared folder this project is in, if any. */
   folder: SharedFolder | null;
-  /** owner/edit/listen in a shared folder; edit/listen for a project shared on its own; null if not shared. */
+  /** owner/admin/edit/listen in a shared folder; edit/listen for a project shared on its own; null if not shared. */
   role: SpaceRole | null;
   /** Listeners only play previews: no saving, restoring or alternatives. */
   isListener: boolean;

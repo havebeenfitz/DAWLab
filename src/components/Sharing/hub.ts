@@ -2,8 +2,13 @@ import type { ParallelPlacement } from '../../../shared/forks'
 import type { TransferProgress } from '../../../shared/transfer-progress'
 /** Renderer-side calls and events for DAWLab sharing (see electron/sync). Tokens never reach the renderer. */
 
-export type SpaceRole = 'owner' | 'edit' | 'listen'
+export type SpaceRole = 'owner' | 'admin' | 'edit' | 'listen'
 export type InviteRole = 'edit' | 'listen'
+/** Roles the owner or an admin can give someone already in the folder. */
+export type AssignableRole = 'admin' | InviteRole
+
+/** Owner and admins manage the folder: people, invites, names, deleting projects. */
+export const canManage = (role: SpaceRole | null | undefined) => role === 'owner' || role === 'admin'
 
 export interface HubSettings { hubUrl: string; hasKey: boolean }
 export interface ProjectRemote { hubUrl: string; role: 'edit' | 'listen'; editUrl: string; listenUrl?: string; lastSync?: string }
@@ -49,7 +54,7 @@ export interface InvitePreview {
   memberCount: number
   expiresAt: string
   /** You are already in this folder: joining syncs it and doesn't use up the invite. */
-  alreadyIn?: { folderId: string; role: InviteRole | 'owner' }
+  alreadyIn?: { folderId: string; role: SpaceRole }
 }
 
 export interface SyncNowResult {
@@ -130,7 +135,7 @@ export const hub = {
   createInvite: (folderId: string, role: InviteRole, days?: number, uses?: number) =>
     invoke<CreatedInvite>('hub-create-invite', folderId, role, days, uses),
   revokeInvite: (folderId: string, inviteId: string) => invoke<boolean>('hub-revoke-invite', folderId, inviteId),
-  changeRole: (folderId: string, memberId: string, role: InviteRole) => invoke('hub-change-role', folderId, memberId, role),
+  changeRole: (folderId: string, memberId: string, role: AssignableRole) => invoke('hub-change-role', folderId, memberId, role),
   removeMember: (folderId: string, memberId: string) => invoke<boolean>('hub-remove-member', folderId, memberId),
   leave: (folderId: string) => invoke<boolean>('hub-leave-space', folderId),
   stopSharing: (folderId: string) => invoke<boolean>('hub-stop-sharing', folderId),
@@ -184,8 +189,9 @@ export const onJoinLink = (cb: Listener<string>) => subscribe<string>('join-shar
 export const errorText = (err: unknown) =>
   String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
-export const roleLabel: Record<SpaceRole, string> = { owner: 'Owner', edit: 'Collaborator', listen: 'Listener' }
-export const roleHint: Record<InviteRole, string> = {
+export const roleLabel: Record<SpaceRole, string> = { owner: 'Owner', admin: 'Admin', edit: 'Collaborator', listen: 'Listener' }
+export const roleHint: Record<AssignableRole, string> = {
+  admin: 'Everything the owner can do, except stopping the share',
   edit: 'Opens projects, saves versions',
   listen: 'Plays previews',
 }

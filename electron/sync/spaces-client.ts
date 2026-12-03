@@ -24,7 +24,7 @@ import { renameParallelPreview } from '../dawvcs/operations/parallel-preview'
 import {
   allCommits, parseFullInvite, buildFullInvite, parseJoinLink, toSharedLog,
   type CreatedInvite, type InviteInfo, type InvitePreview, type JoinResponse, type SpaceMember, type SpaceProject,
-  type SpaceResponse, type SpaceRole, type SharedLog,
+  type SpaceResponse, type SpaceRole, type SharedLog, type AssignableRole, canManage,
 } from '../../shared/hub-protocol'
 import {
   HubClient, checkOutLatest, createLocalProject, getHubSettings, getProjectRemote, removeProjectRemote, hubError,
@@ -275,7 +275,7 @@ async function followRenames(space: LocalSpace, remoteProjects: SpaceProject[], 
   for (const moved of findMovedProjects([...byLocalName.keys()])) {
     relinkProject(moved.name, moved.to)
     const folderName = path.basename(moved.to)
-    if (space.role !== 'owner' || folderName === moved.name) continue
+    if (!canManage(space.role) || folderName === moved.name) continue
     const id = byLocalName.get(moved.name)!
     try {
       checkProjectName(folderName)
@@ -320,7 +320,7 @@ export async function renameAnyProject(projectName: string, newName: string) {
   const found = findSharedProject(projectName)
   if (found) {
     const { space, projectId } = found
-    if (space.role !== 'owner') throw new Error('Only the owner of the shared folder can rename its projects.')
+    if (!canManage(space.role)) throw new Error('Only the owner or an admin of the shared folder can rename its projects.')
     const renamed = renameLocalCopy(projectName, name)
     try {
       await call(space, `/space/projects/${encodeURIComponent(projectId)}`, 'PATCH', { name: renamed.name })
@@ -438,7 +438,7 @@ async function downloadNewRemoteProjects(
  * never downloaded. The owner takes it off the hub so nobody gets it.
  */
 async function dropRemotePreview(space: LocalSpace, project: SpaceProject, projects: Record<string, string>): Promise<Record<string, string>> {
-  if (space.role === 'owner') {
+  if (canManage(space.role)) {
     try {
       await call<void>(space, `/space/projects/${encodeURIComponent(project.id)}`, 'DELETE')
     } catch (err) {
@@ -791,7 +791,7 @@ export async function revokeInvite(folderId: string, inviteId: string) {
   writeInviteCodes(folderId, rest)
 }
 
-export const changeMemberRole = (folderId: string, memberId: string, role: 'edit' | 'listen') =>
+export const changeMemberRole = (folderId: string, memberId: string, role: AssignableRole) =>
   call<{ member: SpaceMember }>(mustSpace(folderId), `/space/members/${encodeURIComponent(memberId)}`, 'PATCH', { role })
 
 export const removeMember = (folderId: string, memberId: string) =>
@@ -850,7 +850,7 @@ const messageOf = (err: unknown) =>
 
 /**
  * Takes a project out of its shared folder on this Mac, and on the hub too when
- * you own the folder. Used to clean up projects that should never have been
+ * you own or administer the folder. Used to clean up projects that should never have been
  * shared (a preview folder added by mistake). Returns whether it was shared.
  */
 export async function removeProjectFromSpace(projectName: string): Promise<{ removedOnHub: boolean } | null> {
@@ -858,7 +858,7 @@ export async function removeProjectFromSpace(projectName: string): Promise<{ rem
   if (!found) return null
   const { space, projectId } = found
   let removedOnHub = false
-  if (space.role === 'owner') {
+  if (canManage(space.role)) {
     await call<void>(space, `/space/projects/${encodeURIComponent(projectId)}`, 'DELETE')
     removedOnHub = true
   }
@@ -876,7 +876,7 @@ export async function deleteProjectFromServer(projectName: string): Promise<{ fo
   const found = findSharedProject(projectName)
   if (!found) throw new Error(`${projectName} isn't in a shared folder.`)
   const { space, projectId } = found
-  if (space.role !== 'owner') throw new Error('Only the owner of the folder can delete its projects from the server.')
+  if (!canManage(space.role)) throw new Error('Only the owner or an admin of the folder can delete its projects from the server.')
   await call<void>(space, `/space/projects/${encodeURIComponent(projectId)}`, 'DELETE')
   const { [projectId]: _gone, ...projects } = space.projects
   writeSpace({ ...space, projects })
