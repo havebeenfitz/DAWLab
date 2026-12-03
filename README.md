@@ -121,6 +121,7 @@ HUB_CREATE_KEY=<your-secret> docker compose up -d
 | `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_PREFIX`, `S3_FORCE_PATH_STYLE` | Store data in an S3-compatible bucket instead. Credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
 | `PUBLIC_URL` | Public address, if a proxy changes the Host header. |
 | `MAX_UPLOAD_MB` | Largest single file accepted (default 2048). |
+| `CLIENT_IP_HEADER` | A header the proxy in front of the hub sets to the caller's address, so failed key and invite guesses are limited per caller (`cf-connecting-ip` on Render). Without it the connection's address counts; never set it to a header callers can send themselves. |
 
 ---
 
