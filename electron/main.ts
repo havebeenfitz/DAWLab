@@ -322,8 +322,10 @@ app.whenReady().then(() => {
   }
 
   // Earlier versions could add a preview folder as a project (and share it): take those out again.
-  if (getUsername()) {
-    const manager = getUserConfigManager(getUsername());
+  // On a first run there is no user yet (getUsername throws): nothing to clean up, and the window must still open.
+  const startUser = tryGetUsername();
+  if (startUser) {
+    const manager = getUserConfigManager(startUser);
     cleanUpPreviewProjects({
       projects: () => Object.entries(loadRegistry() as Record<string, any>).map(([name, info]) => ({ id: String(info?.project_id ?? ""), name, path: info?.path ?? null })),
       sharedProjects: sharedProjectNames,
@@ -355,6 +357,11 @@ app.whenReady().then(() => {
       process.platform === "win32" && filePath.startsWith("/")
         ? filePath.substring(1)
         : filePath;
+
+    // Only files DAWLab made a URL for: a URL made up in the window reads nothing else on the Mac.
+    if (!previewableFiles.has(path.resolve(normalizedPath))) {
+      return new Response("Audio file not found", { status: 404 });
+    }
 
     let stats: fs.Stats;
     try {
@@ -689,8 +696,12 @@ function resolvePreviewPath(projectName: string, commitId: string, fileName: str
   return fs.existsSync(fullPath) ? fullPath : null;
 }
 
+/** Files a dawpreview:// URL was made for: the only ones the protocol serves. */
+const previewableFiles = new Set<string>();
+
 /** dawpreview:// URL for a local file, with each path segment escaped. */
 function toDawpreviewUrl(filePath: string): string {
+  previewableFiles.add(path.resolve(filePath));
   const encoded = filePath.split("/").map(encodeURIComponent).join("/");
   return `dawpreview://active${encoded.startsWith("/") ? "" : "/"}${encoded}`;
 }

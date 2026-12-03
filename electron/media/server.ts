@@ -16,6 +16,8 @@ import type { AddressInfo } from 'node:net';
 import { audioMimeType, resolveRange } from './range';
 
 const token = crypto.randomBytes(16).toString('hex');
+/** Files getMediaUrl handed out: the only ones served, so a URL made up in the window reads nothing else. */
+const served = new Set<string>();
 let starting: Promise<number> | null = null;
 let server: http.Server | null = null;
 
@@ -38,6 +40,8 @@ function handle(req: http.IncomingMessage, res: http.ServerResponse, port: numbe
   } catch {
     return fail(400);
   }
+
+  if (!served.has(path.resolve(filePath))) return fail(404);
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) return fail(404);
@@ -86,6 +90,7 @@ function ensureServer(): Promise<number> {
 /** URL the renderer's <audio> element can play (and seek) for a local audio file. */
 export async function getMediaUrl(filePath: string, extension?: string): Promise<string> {
   const port = await ensureServer();
+  served.add(path.resolve(filePath));
   const typeHint = extension ? `/${encodeURIComponent(extension.replace(/^\./, '').toLowerCase())}` : '';
   return `http://127.0.0.1:${port}/${token}/${Buffer.from(filePath, 'utf8').toString('base64url')}${typeHint}`;
 }

@@ -188,4 +188,28 @@ describe('space events', () => {
     expect(streams.slice(1).map((s) => s.ended())).toEqual([false, false, false])
     for (const s of streams) s.close()
   })
+
+  it('keeps the whole hub to a limit of streams: one more waits (503), and gets in once one closes', async () => {
+    const { createEventBus } = await import('../events.ts')
+    const bus = createEventBus(60_000, 1)
+    const srv = http.createServer((req, res) => { void bus.open('s1', String(req.url), req, res) })
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()))
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
+    try {
+      const first = new AbortController()
+      const a = await fetch(`${url}/m1`, { signal: first.signal })
+      expect(a.status).toBe(200)
+      const b = await fetch(`${url}/m2`)
+      expect(b.status).toBe(503)
+      expect(b.headers.get('retry-after')).toBe('60')
+      first.abort()
+      await expect.poll(() => bus.count('s1'), { timeout: 5000 }).toBe(0)
+      const c = new AbortController()
+      expect((await fetch(`${url}/m2`, { signal: c.signal })).status).toBe(200)
+      c.abort()
+    } finally {
+      bus.shutdown()
+      srv.close()
+    }
+  })
 })

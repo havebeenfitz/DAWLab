@@ -363,6 +363,9 @@ describe('Shared folders', () => {
     expect(() => parseInvite('dawlab://join?hub=http%3A%2F%2Fhub.example.com&code=DAWL-7KQ4-MX2P-9TRB')).toThrow(/without https/)
     expect(parseInvite('dawlab://join?hub=http%3A%2F%2F127.0.0.1%3A8080&code=DAWL-7KQ4-MX2P-9TRB').hubUrl).toBe('http://127.0.0.1:8080')
     expect(parseInvite('dawlab://join?hub=https%3A%2F%2Fhub.example.com&code=DAWL-7KQ4-MX2P-9TRB').hubUrl).toBe('https://hub.example.com')
+    // A server you entered in Settings yourself may be http (a hub on your own network).
+    saveHubSettings({ hubUrl: 'http://hub.example.com', hubKey: '' })
+    expect(parseInvite('dawlab://join?hub=http%3A%2F%2Fhub.example.com&code=DAWL-7KQ4-MX2P-9TRB').hubUrl).toBe('http://hub.example.com')
     saveHubSettings({ hubUrl, hubKey: '' })
     expect(parseInvite(' dawl-aaaa-bbbb-cccc ')).toEqual({ hubUrl, code: expect.stringMatching(/AAAABBBBCCCC|DAWL-AAAA-BBBB-CCCC/) })
     expect(() => parseInvite('dawlab://join?hub=ftp%3A%2F%2Fx&code=DAWL-AAAA-BBBB-CCCC')).toThrow()

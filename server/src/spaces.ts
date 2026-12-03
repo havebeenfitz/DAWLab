@@ -17,7 +17,7 @@ import { isMemberToken, keys, type MemberRecord, type SpaceMetaRecord, type Toke
 import { createInviteStore } from './invites.ts'
 import { createSpaceStore, toMe, toMember, toSpaceInfo, toSpaceProject } from './space-store.ts'
 import { parseLog, unchangedLogWrites, type Authorize, type createProjectRoutes } from './project-routes.ts'
-import { projectNameProblem } from '../../shared/renames.ts'
+import { addedProjectNameProblem, projectNameProblem } from '../../shared/renames.ts'
 import type { EventBus } from './events.ts'
 
 interface SpaceOptions {
@@ -160,7 +160,8 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     requireWriter(c)
     const body = await readJson(req)
     const parsed = parseLog(body?.log ?? body)
-    if (!parsed.name) throw new HttpError(400, 'Project name is required')
+    const nameProblem = addedProjectNameProblem(parsed.name)
+    if (nameProblem) throw new HttpError(400, nameProblem)
     const projectId = crypto.randomUUID()
     const log = { ...parsed, id: isCommitId(parsed.id) ? parsed.id : projectId, branches: [] }
     const addedAt = nowIso()

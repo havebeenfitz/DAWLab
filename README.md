@@ -43,6 +43,10 @@ For Logic Pro projects DAWLab reads the project itself, so a version says what c
 - **Not while it's open**: Restore, Make main and Discard wait until the project is closed in Logic, because Logic would save its open copy over the version you picked.
 - For a Logic version DAWLab can't read with confidence, it says only that the project changed and never warns from a guess.
 
+### Finding new projects
+
+DAWLab can look through folders for projects you haven't added and offer them. **Settings > Watched Folders > Look for new projects in folders** turns that off: then only the projects you add yourself are in the Library.
+
 ## Sharing a folder
 
 ![The Share dialog: invites as collaborator or listener, open invite codes (blurred here), server space and people](docs/screenshots/share-folder.jpg)
@@ -56,7 +60,7 @@ For Logic Pro projects DAWLab reads the project itself, so a version says what c
 
 ![Joining a shared folder with an invite code (blurred here)](docs/screenshots/join.jpg)
 
-Click **Join shared folder...** in the sidebar and paste the code. DAWLab shows what the folder contains, then downloads its projects with their full history, into a folder named after the shared folder inside the one you pick. A new code for a folder you are already in syncs that folder instead of joining twice.
+Click **Join shared folder...** in the sidebar and paste the code. The server has to use https, unless it is the one you entered in Settings yourself or runs on your Mac. DAWLab shows what the folder contains, then downloads its projects with their full history, into a folder named after the shared folder inside the one you pick. A new code for a folder you are already in syncs that folder instead of joining twice.
 
 ### Where projects go on your Mac
 

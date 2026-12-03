@@ -54,9 +54,14 @@ export function clientIp(req: http.IncomingMessage, header = process.env.CLIENT_
     const raw = req.headers[name]
     const value = String(Array.isArray(raw) ? raw.at(-1) : raw ?? '').split(',').at(-1)?.trim()
     if (value) return value
+    if (!warnedMissingHeader) {
+      warnedMissingHeader = true
+      console.warn(`[hub] CLIENT_IP_HEADER is ${name}, but a request came without it: such requests share one failure limit. Check the header your proxy sets.`)
+    }
   }
   return req.socket.remoteAddress || 'unknown'
 }
+let warnedMissingHeader = false
 
 export interface FailureLimiter {
   blocked(ip: string): boolean

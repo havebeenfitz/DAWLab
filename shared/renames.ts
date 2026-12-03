@@ -44,6 +44,20 @@ export function projectNameProblem(name: string): string | null {
   return null
 }
 
+/**
+ * Why the hub won't take `name` for a project added to it, or null. The name is
+ * kept as the app sent it (each Mac makes its own folder name from it), but
+ * never with control characters, and never longer than a project name can be:
+ * cleaning it instead would rename the sender's own project at its next sync.
+ */
+export function addedProjectNameProblem(name: unknown): string | null {
+  const text = String(name ?? '')
+  if (!text) return 'Project name is required'
+  if (/\p{Cc}/u.test(text)) return 'This project’s name has characters that can’t be shared (like a line break). Rename it, then share it.'
+  if (text.length > 120) return 'This project’s name is too long to share. Rename it to 120 characters or fewer, then share it.'
+  return null
+}
+
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 
 const key = (r: ProjectRename) => `${r.at}\u0000${r.from}\u0000${r.to}`

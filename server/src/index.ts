@@ -14,6 +14,10 @@ if (createKey.length < 32) {
   console.warn('[hub] HUB_CREATE_KEY is short; use a long random one, e.g. `openssl rand -hex 32`.')
 }
 
+if (!process.env.CLIENT_IP_HEADER) {
+  console.warn('[hub] CLIENT_IP_HEADER is not set: failed key and invite guesses are counted per connection address. Behind a proxy that is the proxy for everyone, so set it to the header the proxy fills in with the caller (cf-connecting-ip on Render).')
+}
+
 const hub = createHub({
   storage,
   createKey,

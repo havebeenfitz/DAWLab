@@ -158,13 +158,34 @@ describe('creating and reading a space', () => {
   })
 })
 
+describe('project names from an app', () => {
+  it('keeps the name as sent, and refuses control characters or an endless name rather than change it', async () => {
+    const { token } = await createSpace()
+    const add = (name: string) => call('POST', '/api/space/projects', { token, body: { log: { name, daw: 'Logic Pro' } } })
+    expect((await add('Song: v2')).json.project.name).toBe('Song: v2')
+    const broken = await add('a\nb')
+    expect(broken.status).toBe(400)
+    expect(broken.json.error).toMatch('can’t be shared')
+    expect((await add('x'.repeat(121))).status).toBe(400)
+    expect((await add('x'.repeat(120))).status).toBe(201)
+  })
+})
+
 describe('file sizes for progress', () => {
   it('tells members how big stored files are, null for unknown ones, and ignores junk', async () => {
-    const { listener, p, fileHash } = await setup()
+    const { editor, p, fileHash } = await setup()
     const missing = 'a'.repeat(64)
-    const r = await call('POST', `${p}/objects/sizes`, { token: listener.token, body: { hashes: [fileHash, missing, '../x'] } })
+    const r = await call('POST', `${p}/objects/sizes`, { token: editor.token, body: { hashes: [fileHash, missing, '../x'] } })
     expect(r.status).toBe(200)
     expect(r.json.sizes).toEqual({ [fileHash]: 'ableton data'.length, [missing]: null })
+  })
+
+  it('tells a listener the size of previews only, as for downloads', async () => {
+    const { listener, p, fileHash, previewHash } = await setup()
+    const r = await call('POST', `${p}/objects/sizes`, { token: listener.token, body: { hashes: [fileHash, previewHash] } })
+    expect(r.status).toBe(200)
+    expect(r.json.sizes[fileHash]).toBeNull()
+    expect(typeof r.json.sizes[previewHash]).toBe('number')
   })
 
   it('is the hidden 404 for someone who is not a member', async () => {

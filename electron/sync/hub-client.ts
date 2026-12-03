@@ -352,12 +352,31 @@ export async function syncProjectWith(
  * `parentFolder/<name>`, downloads every version, and checks out the latest
  * one on main so the DAW project is ready to open.
  */
+/**
+ * A server address that came with an invite or a link (not typed in Settings)
+ * has to be https: over plain http anyone on the network could read and change
+ * what is synced. Allowed over http: the server you set up in Settings
+ * yourself, and this Mac itself (a hub run locally).
+ */
+export function safeInvitedHub(hubUrl: string): string {
+  const normalized = normalizeHubUrl(hubUrl)
+  const url = new URL(normalized)
+  const local = url.hostname === 'localhost' || url.hostname === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(url.hostname)
+  const yours = normalized === normalizeHubUrl(getHubSettings().hubUrl ?? '')
+  if (url.protocol !== 'https:' && !local && !yours) {
+    throw new Error('This invite points to a server without https, so it isn’t safe to join. Ask for an invite to an https:// server, or enter this server in Settings > DAWLab server if you trust it.')
+  }
+  return normalized
+}
+
 export async function openSharedProject(
   link: string,
   parentFolder: string,
   onProgress: SyncProgress = () => {},
 ): Promise<{ projectName: string; projectPath: string }> {
-  const { hubUrl, token } = parseShareLink(link)
+  const parsed = parseShareLink(link)
+  const hubUrl = safeInvitedHub(parsed.hubUrl)
+  const token = parsed.token
   const client = new HubClient(hubUrl, token)
   onProgress('Reading the shared project...')
   const { role, log: remoteLog } = await client.getProject()

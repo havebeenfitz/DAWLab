@@ -97,8 +97,12 @@ export function createProjectRoutes(storage: Storage, maxUpload: number) {
     const body = await readJson(req)
     if (Array.isArray(body?.hashes) && body.hashes.length > MAX_HASHES_PER_QUERY) throw new HttpError(413, 'Ask about fewer files at once')
     const hashes: string[] = Array.isArray(body?.hashes) ? body.hashes.filter(isHash) : []
+    // Listeners learn sizes of previews only, as they can download nothing else: other hashes answer null.
+    const previews = access.role === 'listen'
+      ? new Set(allCommits(await loadLog(access.projectId)).map((c) => c.preview_file))
+      : null
     const sizes: Record<string, number | null> = {}
-    for (const h of new Set(hashes)) sizes[h] = await storage.size(keys.object(access.projectId, h))
+    for (const h of new Set(hashes)) sizes[h] = previews && !previews.has(h) ? null : await storage.size(keys.object(access.projectId, h))
     send(res, 200, { sizes })
   }
 

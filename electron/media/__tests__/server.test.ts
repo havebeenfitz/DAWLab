@@ -74,4 +74,14 @@ describe('media server', () => {
     const forged = await request(`${url.origin}/not-the-token/${encoded}`);
     expect(forged.status).toBe(404);
   });
+
+  it('serves only files it made a URL for, even with the right token', async () => {
+    const secret = path.join(dir, 'secret.txt');
+    fs.writeFileSync(secret, 'private');
+    const url = new URL(await getMediaUrl(file));
+    const [, token] = url.pathname.split('/');
+    const madeUp = await request(`${url.origin}/${token}/${Buffer.from(secret, 'utf8').toString('base64url')}`);
+    expect(madeUp.status).toBe(404);
+    expect((await request(await getMediaUrl(secret))).status).toBe(200);
+  });
 });

@@ -21,6 +21,7 @@ import { isMemberToken, keys, type ProjectTokenRecord, type TokenRecord } from '
 import { createProjectRoutes, parseLog, type ProjectAccess } from './project-routes.ts'
 import { createSpaceRoutes } from './spaces.ts'
 import { createEventBus } from './events.ts'
+import { addedProjectNameProblem } from '../../shared/renames.ts'
 
 export interface HubOptions {
   storage: Storage
@@ -63,7 +64,8 @@ export function createHub(opts: HubOptions) {
     checkHubKey(req, opts.createKey, keyFailures)
     const body = await readJson(req)
     const parsed = parseLog(body?.log ?? body)
-    if (!parsed.name) throw new HttpError(400, 'Project name is required')
+    const nameProblem = addedProjectNameProblem(parsed.name)
+    if (nameProblem) throw new HttpError(400, nameProblem)
     const projectId = crypto.randomUUID()
     const log = { ...parsed, id: isCommitId(parsed.id) ? parsed.id : projectId, branches: [] }
     const editToken = newToken()

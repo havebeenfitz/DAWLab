@@ -17,23 +17,31 @@ import type { HubEvent } from '../../shared/hub-protocol.ts'
 export const HEARTBEAT_MS = 50_000
 /** Open streams per member token; the oldest is closed when one more arrives. */
 const MAX_STREAMS_PER_MEMBER = 3
+/** Open streams on the whole hub; more wait (503) and the app tries again later. */
+export const MAX_STREAMS_TOTAL = 2000
+/** A stream whose reader has this much unsent is dropped: the app reconnects and catches up. */
+const MAX_UNSENT_BYTES = 64 * 1024
 
 interface Stream {
   memberId: string
   res: http.ServerResponse
 }
 
-export function createEventBus(heartbeatMs = HEARTBEAT_MS) {
+export function createEventBus(heartbeatMs = HEARTBEAT_MS, maxStreams = MAX_STREAMS_TOTAL) {
   const bySpace = new Map<string, Set<Stream>>()
+  let total = 0
 
   const end = (spaceId: string, s: Stream) => {
     const set = bySpace.get(spaceId)
     if (!set?.delete(s)) return
+    total--
     if (!set.size) bySpace.delete(spaceId)
-    if (!s.res.writableEnded) s.res.end()
+    if (!s.res.writableEnded && !s.res.destroyed) s.res.end()
   }
 
   const write = (spaceId: string, s: Stream, chunk: string) => {
+    // A reader that stopped reading: its socket goes at once (ending politely would wait to flush to nobody).
+    if (s.res.writableLength > MAX_UNSENT_BYTES) s.res.destroy()
     if (s.res.destroyed || s.res.writableEnded) return end(spaceId, s)
     s.res.write(chunk)
   }
@@ -50,6 +58,12 @@ export function createEventBus(heartbeatMs = HEARTBEAT_MS) {
       bySpace.set(spaceId, set)
       const mine = [...set].filter((s) => s.memberId === memberId)
       for (const old of mine.slice(0, Math.max(0, mine.length - MAX_STREAMS_PER_MEMBER + 1))) end(spaceId, old)
+      if (total >= maxStreams) {
+        if (!set.size) bySpace.delete(spaceId)
+        res.writeHead(503, { 'Retry-After': '60', 'Content-Length': '0' })
+        res.end()
+        return Promise.resolve()
+      }
 
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -61,6 +75,7 @@ export function createEventBus(heartbeatMs = HEARTBEAT_MS) {
       req.socket.setKeepAlive(true, heartbeatMs)
       const stream: Stream = { memberId, res }
       set.add(stream)
+      total++
       write(spaceId, stream, `event: hello\ndata: {}\n\n`)
       return new Promise<void>((resolve) => {
         res.on('close', () => { end(spaceId, stream); resolve() })
