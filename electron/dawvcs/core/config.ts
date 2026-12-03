@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getUserDir } from './constants';
@@ -115,7 +116,8 @@ export class UserConfigManager {
   /** Create a new folder */
   createFolder(name: string, parentId: string | null = null): Folder {
     const folder: Folder = {
-      id: `folder-${Date.now()}`,
+      // Unique even for two folders made in the same millisecond (a share and a join, say).
+      id: `folder-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
       name,
       position: this.data.folders.length,
       parentId,

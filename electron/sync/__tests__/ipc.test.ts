@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
     getSpaceDetails: vi.fn(), listInvites: vi.fn(), createInvite: vi.fn(), revokeInvite: vi.fn(), changeMemberRole: vi.fn(),
     removeMember: vi.fn(), leaveSpace: vi.fn(), stopSharing: vi.fn(), previewInvite: vi.fn(), countIncomingVersions: vi.fn(),
   },
-  autoSync: { requestProjectSync: vi.fn(), requestSharedProjectSync: vi.fn(), requestSpaceSync: vi.fn(), requestManualSpaceSync: vi.fn(), pauseSpaceSync: vi.fn(), startAutoSync: vi.fn(), syncAllSpaces: vi.fn() },
+  autoSync: { requestProjectSync: vi.fn(), requestSharedProjectSync: vi.fn(), requestSpaceSync: vi.fn(), requestManualSpaceSync: vi.fn(), pauseSpaceSync: vi.fn(), startAutoSync: vi.fn(), syncAllSpaces: vi.fn(), whileFolderIdle: vi.fn() },
   manager: { createFolder: vi.fn(), moveProject: vi.fn(), getProjectFolder: vi.fn(), getFolders: vi.fn() },
   registry: { loadRegistry: vi.fn() },
 }))
@@ -43,6 +43,7 @@ describe('sharing IPC', () => {
     handlers.clear()
     sent.length = 0
     Object.values({ ...m.hubClient, ...m.spaces, ...m.autoSync, ...m.manager, ...m.registry }).forEach((f) => f.mockReset())
+    m.autoSync.whileFolderIdle.mockImplementation((_id: string, job: () => unknown) => job())
     fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     registerHubIpc({ handle: (ch: string, fn: any) => handlers.set(ch, fn) } as any, () => win as any)

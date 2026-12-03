@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { hub, describeSync, onJoinLink, onSyncStatus, onParallelPlacement, renameMessages, type SharedFolder, type SyncStatus } from './hub';
+import { hub, describeSync, loadHome, onJoinLink, onSyncStatus, onParallelPlacement, renameMessages, type SharedFolder, type SyncStatus } from './hub';
 import { describePlacement } from '../../../shared/forks';
 import { ShareFolderDialog } from './ShareFolderDialog';
 import { JoinFolderDialog } from './JoinFolderDialog';
@@ -49,6 +49,8 @@ export function SharingProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+  // Notices show paths in your home folder as ~/…
+  useEffect(() => { void loadHome(); }, []);
 
   const handOverToFolder = useCallback((folderId: string, folderName: string) => {
     setProjectTarget(null);

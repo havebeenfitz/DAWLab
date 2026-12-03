@@ -23,7 +23,7 @@ export interface SyncStatus {
   looping?: boolean
   /** Automatic syncs of this folder were stopped by hand until "Sync now" (or the next start of DAWLab). */
   paused?: boolean
-  result?: Pick<SpaceSyncResult, 'pushedVersions' | 'pulledVersions' | 'addedProjects' | 'uploadedProjects' | 'removedProjects' | 'renamedProjects' | 'renamedFolders' | 'waitingRenames' | 'restoredProjects' | 'missingFolders' | 'offlineProjects' | 'failed'>
+  result?: Pick<SpaceSyncResult, 'pushedVersions' | 'pulledVersions' | 'addedProjects' | 'uploadedProjects' | 'removedProjects' | 'renamedProjects' | 'renamedFolders' | 'waitingRenames' | 'restoredProjects' | 'missingFolders' | 'offlineProjects' | 'rootOffline' | 'rootMissing' | 'rootMoved' | 'rootSuggested' | 'failed'>
 }
 
 type Emit = (status: SyncStatus) => void
@@ -250,6 +250,10 @@ async function runSync(folderId: string): Promise<SpaceSyncResult | null> {
         restoredProjects: result.restoredProjects,
         missingFolders: result.missingFolders,
         offlineProjects: result.offlineProjects,
+        rootOffline: result.rootOffline,
+        rootMissing: result.rootMissing,
+        rootMoved: result.rootMoved,
+        rootSuggested: result.rootSuggested,
         failed: result.failed,
       },
     })

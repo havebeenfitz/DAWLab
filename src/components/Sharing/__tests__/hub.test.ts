@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureIpcEvents, emitIpc, ipcRegistrations, invokeCalls, mockInvoke } from './ipcTestUtils';
-import { errorText, hub, onHubProgress, onJoinLink, onSyncStatus, relativeTime, renameMessages, roleHint, roleLabel } from '../hub';
+import { errorText, hub, loadHome, onHubProgress, onJoinLink, onSyncStatus, relativeTime, renameMessages, roleHint, roleLabel, shortPath } from '../hub';
 
 captureIpcEvents();
 
@@ -204,5 +204,34 @@ describe('renameMessages', () => {
     // Done: the next time it waits, it is told again.
     renameMessages({ renamedProjects: [{ from: 'snow', to: 'hannah', folderRenamed: true }], restoredProjects: ['lena'] }, seen);
     expect(renameMessages(waiting, seen)).toHaveLength(2);
+  });
+
+  it('tells where new projects go when the folder for them moved, waits for a drive, is gone, or could be next to yours', async () => {
+    mockInvoke({ 'hub-home': () => '/Users/max' });
+    await loadHome();
+    const seen = new Set<string>();
+    expect(renameMessages({ rootMoved: { from: '/Users/max/Music/Album', to: '/Users/max/Music/Album 2' } }, seen)).toEqual([{
+      title: 'Shared folder found at its new place', body: 'New projects now go to ~/Music/Album 2.',
+    }]);
+    const offline = { rootOffline: '/Volumes/SSD/Album' };
+    expect(renameMessages(offline, seen)).toEqual([{
+      title: 'New projects are waiting for a drive',
+      body: 'They go to /Volumes/SSD/Album, on a drive that isn’t connected. Connect it, and they come down.',
+    }]);
+    expect(renameMessages(offline, seen)).toEqual([]);
+    const missing = { rootMissing: '/Users/old/Music/Album' };
+    // Another user's home folder (a Mac set up again) is shown as it is.
+    expect(renameMessages(missing, seen).map((m) => m.body)).toEqual([
+      '/Users/old/Music/Album isn’t on this Mac anymore. Pick another folder in the shared folder’s Share settings.',
+    ]);
+    expect(renameMessages(missing, seen)).toEqual([]);
+    const suggested = { rootSuggested: '/Users/max/Music/Logic/Album' };
+    expect(renameMessages(suggested, seen)).toEqual([{
+      title: 'New projects could go next to yours',
+      body: 'Your projects are in ~/Music/Logic/Album. Open the shared folder’s Share settings to put new ones there too.',
+    }]);
+    expect(renameMessages(suggested, seen)).toEqual([]);
+    expect(shortPath('/Users/Shared/Album')).toBe('/Users/Shared/Album');
+    expect(shortPath('/Users/maxwell/Album')).toBe('/Users/maxwell/Album');
   });
 });

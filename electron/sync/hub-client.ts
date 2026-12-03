@@ -8,6 +8,7 @@
 import { hubFetch, stallWatchdog } from './hub-fetch'
 import fs from 'fs'
 import path from 'path'
+import { folderHasFiles } from './space-root'
 import crypto from 'crypto'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
@@ -385,10 +386,10 @@ export function createLocalProject(remoteLog: SharedLog, parentFolder: string): 
   const wanted = safeName(remoteLog.name)
   let projectName = wanted
   for (let i = 2; projectNamed(projectName); i++) projectName = numberedName(wanted, i)
-  const projectPath = path.join(parentFolder, projectName)
-  if (fs.existsSync(projectPath) && fs.readdirSync(projectPath).length > 0) {
-    throw new Error(`${projectPath} already exists and is not empty. Pick another folder.`)
-  }
+  // Never into a folder of that name that already holds files: the copy gets a folder "hannah (2)" instead.
+  let folderName = projectName
+  for (let i = 2; folderTaken(parentFolder, folderName); i++) folderName = numberedName(projectName, i)
+  const projectPath = path.join(parentFolder, folderName)
 
   const projectId = isCommitId(remoteLog.id) ? remoteLog.id : crypto.randomUUID()
   registerProject(projectId, projectName, projectPath, remoteLog.daw, undefined, remoteLog.description ?? undefined,
@@ -397,6 +398,26 @@ export function createLocalProject(remoteLog: SharedLog, parentFolder: string): 
   base.branches = []
   saveProjectLog(projectName, base)
   return { projectName, projectPath, projectId }
+}
+
+/**
+ * True when `parent/name` (in any letters' case) can't be a new project's
+ * folder: something with files in it, a file, or the folder of a project
+ * DAWLab already knows (empty until its first version is laid out).
+ */
+function folderTaken(parent: string, name: string): boolean {
+  const wanted = path.resolve(parent, name).toLowerCase()
+  const known = Object.values<any>(loadRegistry()).some((e) => typeof e?.path === 'string' && path.isAbsolute(e.path) && path.resolve(e.path).toLowerCase() === wanted)
+  if (known) return true
+  let entries: string[]
+  try { entries = fs.readdirSync(parent) } catch { return false }
+  const lower = name.toLowerCase()
+  return entries.some((e) => {
+    if (e.toLowerCase() !== lower) return false
+    const full = path.join(parent, e)
+    try { if (!fs.statSync(full).isDirectory()) return true } catch { return false }
+    return folderHasFiles(full)
+  })
 }
 
 /** After a first download: collaborators get the newest version on main in the project folder. */

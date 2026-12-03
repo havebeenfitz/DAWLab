@@ -14,6 +14,7 @@ import type { SharedFolder, SpaceMember } from "../../src/components/Sharing/hub
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const params = new URLSearchParams(location.search);
+const view = params.get("view");
 
 /** A shared folder kept in memory: the Share dialog's hub calls change it like the real hub would. */
 const shareAs = (params.get("as") ?? "owner") as SharedFolder["role"];
@@ -31,7 +32,50 @@ const sharedFolder = (): SharedFolder => ({
   name: "Album", localRoot: "/Users/max/Music/Album", projectCount: 2, members: members.map((m) => ({ ...m })),
   lastSync: new Date().toISOString(),
 });
+/**
+ * Where the folder's projects go on this Mac. ?root=legacy: shared before DAWLab put new projects
+ * next to yours, with one it downloaded into the old folder.
+ */
+const legacyRoot = params.get("root") === "legacy";
+const rootState = {
+  current: legacyRoot ? "/Users/max/Music/DAWLab/Album" : "/Users/max/Music/Logic/Album",
+  chosen: !legacyRoot,
+  laidOut: legacyRoot ? [{ project: "test", folder: "/Users/max/Music/DAWLab/Album" }] : [],
+};
+const rootCalls: unknown[][] = [];
+(window as unknown as { rootCalls: unknown[][] }).rootCalls = rootCalls;
+/** The folder the next "Choose…" picks: ?pick=… */
+const picks = (params.get("pick") ?? "").split(",").filter(Boolean);
+function rootInvoke(channel: string, args: unknown[], notShared: boolean): unknown {
+  if (channel === "hub-root-info") {
+    if (notShared) {
+      return { root: "/Users/max/Music/Logic", sure: false, reason: "mixed", current: null, chosen: false, warning: null, laidOut: [] };
+    }
+    return { root: "/Users/max/Music/Logic/Album", sure: true, current: rootState.current, chosen: rootState.chosen, warning: null, laidOut: rootState.laidOut };
+  }
+  if (channel === "hub-check-root") {
+    const root = String(args[1]);
+    if (root === "/Users/max") return { problem: "That’s a whole disk or your home folder. Pick a folder inside it.", warning: null };
+    return { problem: null, warning: root.startsWith("/Users/max/Documents") ? "If iCloud Drive keeps Documents on this Mac, macOS can move Logic’s files to iCloud." : null };
+  }
+  if (channel === "hub-set-root") {
+    rootCalls.push(["set", ...args]);
+    const [, root, move] = args as [string, string, boolean];
+    const moved = move ? rootState.laidOut.filter((p) => p.folder !== root).map((p) => p.project) : [];
+    rootState.laidOut = rootState.laidOut.map((p) => (moved.includes(p.project) ? { ...p, folder: root } : p));
+    rootState.current = root;
+    rootState.chosen = true;
+    return { root, moved, kept: [], waiting: [] };
+  }
+  if (channel === "hub-keep-root") { rootCalls.push(["keep", ...args]); rootState.chosen = true; return true; }
+  if (channel === "hub-share-folder") { rootCalls.push(["share", ...args]); return sharedFolder(); }
+  if (channel === "hub-get-settings") return { hubUrl: "https://hub.test", hasKey: true };
+  return undefined;
+}
+
 function shareInvoke(channel: string, ...args: unknown[]): unknown {
+  if (channel === "hub-home") return "/Users/max";
+  if (/^hub-(root-info|check-root|set-root|keep-root|share-folder|get-settings)$/.test(channel)) return rootInvoke(channel, args, view === "share-new");
   if (channel === "hub-space-details") {
     const local = sharedFolder();
     return { space: { id: "s1", name: "Album", createdAt: "2026-11-01T00:00:00Z" }, me: members.find((m) => m.id === me), members: local.members, projects: [], local };
@@ -61,6 +105,7 @@ const listeners = new Map<string, Array<(event: unknown, payload: unknown) => vo
       return { playUrl: `/${name}`, fetchUrl: `/${name}` };
     }
     if (channel.startsWith("hub-")) return shareInvoke(channel, a, id, ...rest);
+    if (channel === "pick-folder") return picks.shift() ?? null;
     if (channel === "pick-audio-files") return ["/Users/max/Mixes/quiet.wav", "/Users/max/Mixes/loud.wav"];
     return null;
   },
@@ -109,14 +154,20 @@ function Share() {
   return <ShareFolderDialog target={{ folderId: "f1", folderName: "Album" }} shared={shared} onClose={() => {}} onChanged={() => {}} />;
 }
 
+/** The Share dialog of a folder that isn't shared yet. */
+function ShareNew() {
+  return <ShareFolderDialog target={{ folderId: "f1", folderName: "Album" }} shared={null} onClose={() => {}} onChanged={() => {}} />;
+}
+
 /** What a background sync tells you: the app's notices, fed by "hub-status" events. */
 function SyncNotices() {
   return <SharingProvider><Toaster /></SharingProvider>;
 }
 
-const view = params.get("view");
 const page = view === "share"
   ? <Share />
+  : view === "share-new"
+  ? <ShareNew />
   : view === "sync"
   ? <SyncNotices />
   : view === "player"

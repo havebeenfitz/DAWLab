@@ -28,6 +28,9 @@ async function renderDialog({ shared = null, syncStatus, routes = {} }: Opts = {
     'hub-get-settings': () => ({ hubUrl: 'https://hub.test', hasKey: true }),
     'hub-space-details': () => spaceDetails(shared!),
     'hub-list-invites': () => [],
+    'hub-root-info': () => (shared
+      ? { root: shared.localRoot, sure: true, current: shared.localRoot, chosen: true, warning: null, laidOut: [] }
+      : { root: '/Users/max/Music/Logic/Album', sure: true, current: null, chosen: false, warning: null, laidOut: [] }),
     ...routes,
   });
   const utils = render(
@@ -90,7 +93,7 @@ describe('ShareFolderDialog: folder not shared yet', () => {
     await waitFor(() => expect(share).toBeEnabled());
     fireEvent.click(share);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(invokeCalls('hub-share-folder')).toEqual([['f1']]);
+    expect(invokeCalls('hub-share-folder')).toEqual([['f1', '/Users/max/Music/Logic/Album']]);
   });
 
   it('shows the error when sharing fails', async () => {

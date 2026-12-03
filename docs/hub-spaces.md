@@ -87,7 +87,19 @@ Apps use the list for the DAW file. Renaming a project renames its folder and th
 
 On each Mac the folder follows like this: a copy the app laid out always carries the project's name; a folder of the user's own (they shared the project from it, or pointed the app at it; the app remembers which, also after they are removed and invited again) follows only while it carries the project's name. A folder is never renamed over another folder, and never when it is a disk, the home folder or one of the folders macOS keeps in it (Music, Documents...), holds another project or is inside one.
 
+A rename made by an app from before renames were recorded has no entry. An app that follows a rename without one remembers the names it knew the project by (its name on that Mac, its folder's name when the app laid the folder out) in its local log, never sent. A folder found renamed by hand in that sync doesn't count: its name is the user's. After the next pull, when the hub's list doesn't already take the DAW file to the new name, and the DAW file at the top of the folder still carries one of those names, the app adds that rename to its own list only. A Mac that already took the new name and folder knows no old name; there the versions tell it: one version with `snow.logicx` at the top, the next with the same files but `hannah.logicx` (the project's name today), while the folder still has `snow.logicx` and no `hannah.logicx`.
+
 A rename never happens under other work on the project: it waits for a running sync of the shared folder, and for a save or a restore in flight. A project on a drive that isn't connected keeps its name and folder until the drive is back. A folder deleted from a Mac is laid out again under the project's current name, and a rename cut short (the app was closed in the middle) is finished at the next start or sync.
+
+## Folders on each Mac
+
+Nothing about where a Mac keeps projects reaches the hub: logs carry no paths, and file lists are relative to the project folder (the hub refuses an absolute path or `..`). Each Mac keeps one folder per shared folder (its root) for the projects that arrive there:
+
+- Sharing: the folder the sharer's projects are in; the app asks when they are in different folders, in none, or in one that can't be a root. Joining: a folder named after the shared folder inside the one the member picks. A folder shared before roots were settled suggests the folder the sharer's projects are in, once.
+- A root is never a disk, the home folder, `~/Library`, `~/Applications`, the app's own data, a folder inside a project, or another shared folder's root, inside it or holding it. Joining checks this before the invite is used. Desktop and Documents get a warning about iCloud.
+- Downloads never go into a folder that already has files, is a file, or is another project's: the copy's folder gets a number. A deleted copy comes back into the root, under its number when it had one; a folder of the member's own comes back where it was.
+- On a drive that isn't connected, new projects wait. Renamed or moved next to where it was, the root is found again by its identity, with the projects in it. Deleted, it is made again. Gone with the folder it was in, new projects wait until another root is picked.
+- Changing the root can move the copies the app laid out, each only as a move within one disk, never over another folder, and not while the project is open in its DAW.
 
 ## Change events
 

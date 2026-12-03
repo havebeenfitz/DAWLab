@@ -4,8 +4,9 @@ import { Copy, Check, Link2, RefreshCw, UserMinus } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import {
   hub, canManage, errorText, onHubProgress, relativeTime, roleHint, roleLabel,
-  type AssignableRole, type CreatedInvite, type InviteInfo, type InviteRole, type SharedFolder, type SpaceDetails, type SyncStatus,
+  type AssignableRole, type CreatedInvite, type InviteInfo, type InviteRole, type RootInfo, type SharedFolder, type SpaceDetails, type SyncStatus,
 } from './hub';
+import { RootPicker, RootSettings } from './RootSection';
 import './Sharing.css';
 
 interface Props {
@@ -32,6 +33,8 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
   const [inviteRole, setInviteRole] = useState<InviteRole>('edit');
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
+  const [rootInfo, setRootInfo] = useState<RootInfo | null>(null);
+  const [root, setRoot] = useState('');
 
   const isOwner = shared?.role === 'owner';
   /** Owner or admin: invites, people, server space. Only the owner can stop sharing. */
@@ -40,6 +43,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
   const load = useCallback(async () => {
     if (!folderId) return;
     setError('');
+    hub.rootInfo(folderId).then((info) => { setRootInfo(info); setRoot(info.root); }).catch(() => setRootInfo(null));
     if (!shared) {
       setDetails(null);
       hub.getSettings().then(setServer).catch(() => setServer(null));
@@ -77,7 +81,7 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
   };
 
   const startSharing = () => run(async () => {
-    await hub.shareFolder(folderId);
+    await hub.shareFolder(folderId, root || undefined);
     await onChanged();
   });
 
@@ -147,6 +151,9 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
       )}
     >
       {!shared && <NotSharedBody server={server} onClose={onClose} />}
+      {!shared && server?.hubUrl && rootInfo && (
+        <RootPicker folderId={folderId} info={rootInfo} root={root} onChange={setRoot} busy={busy} />
+      )}
 
       {shared && manages && (
         <section className="share-section" aria-label="Invite people">
@@ -190,6 +197,10 @@ export function ShareFolderDialog({ target, shared, syncStatus, onClose, onChang
 
       {shared && manages && storage?.totalBytes != null && storage.freeBytes != null && (
         <ServerStorage totalBytes={storage.totalBytes} freeBytes={storage.freeBytes} />
+      )}
+
+      {shared && rootInfo && (
+        <RootSettings folderId={folderId} info={rootInfo} busy={busy} onChanged={async () => { await load(); await onChanged(); }} />
       )}
 
       {shared && (

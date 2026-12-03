@@ -14,9 +14,9 @@ import {
 import {
   listLocalSpaces, getLocalSpace, getSpaceForProject, shareFolder, joinSpace, getSpaceDetails,
   listInvites, getServerStorage, createInvite, revokeInvite, changeMemberRole, removeMember, leaveSpace, stopSharing,
-  deleteProjectFromServer, previewInvite, countIncomingVersions,
+  deleteProjectFromServer, previewInvite, countIncomingVersions, spaceRootInfo, setSpaceRoot, keepSpaceRoot, checkSpaceRoot,
 } from './spaces-client'
-import { pauseSpaceSync, requestManualSpaceSync, requestProjectSync, requestSharedProjectSync, startAutoSync, syncAllSpaces, type SyncStatus } from './auto-sync'
+import { pauseSpaceSync, requestManualSpaceSync, requestProjectSync, requestSharedProjectSync, startAutoSync, syncAllSpaces, whileFolderIdle, type SyncStatus } from './auto-sync'
 
 /** Never hand tokens to the renderer: it only needs to know what is shared and how. */
 const publicSpace = (s: ReturnType<typeof getLocalSpace>) => s && {
@@ -78,10 +78,18 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
     const d = await getSpaceDetails(folderId)
     return { space: d.space, me: d.me, members: d.members, projects: d.projects, local: publicSpace(d.local) }
   })
-  ipcMain.handle('hub-share-folder', async (ev, folderId: string) => {
+  // Where the folder's projects go on this Mac (its root), and what DAWLab suggests.
+  ipcMain.handle('hub-root-info', (_ev, folderId: string) => spaceRootInfo(folderId))
+  // A new root: never in the middle of a sync of the folder, which may be downloading into the old one.
+  ipcMain.handle('hub-set-root', (_ev, folderId: string, root: string, move: boolean) =>
+    whileFolderIdle(folderId, () => setSpaceRoot(folderId, root, { move: !!move })))
+  ipcMain.handle('hub-check-root', (_ev, folderId: string, root: string) => checkSpaceRoot(folderId, root))
+  ipcMain.handle('hub-keep-root', (_ev, folderId: string) => whileFolderIdle(folderId, async () => { keepSpaceRoot(folderId); return true }))
+  ipcMain.handle('hub-share-folder', async (ev, folderId: string, root?: string) => {
     sendStatus({ folderId, state: 'syncing' })
     try {
-      const r = await shareFolder(folderId, progress(ev, folderId))
+      // Under the folder's lock, so a change of root can't move projects while they upload or download.
+      const r = await whileFolderIdle(folderId, () => shareFolder(folderId, progress(ev, folderId), root))
       sendStatus({ folderId, state: 'synced', lastSync: r.space.lastSync })
       return publicSpace(r.space)
     } catch (err) {
@@ -112,6 +120,10 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
       restoredProjects: r.restoredProjects,
       missingFolders: r.missingFolders,
       offlineProjects: r.offlineProjects,
+      rootOffline: r.rootOffline,
+      rootMissing: r.rootMissing,
+      rootMoved: r.rootMoved,
+      rootSuggested: r.rootSuggested,
       failed: r.failed,
       error: r.failed[0] ? `${r.failed[0].project}: ${r.failed[0].error}` : undefined,
       folder: publicSpace(r.space),
@@ -128,6 +140,7 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
     manager.moveProject(ctx.projectId, folder.id)
     return { folderId: folder.id, folderName: folder.name }
   })
+  ipcMain.handle('hub-home', () => os.homedir())
   ipcMain.handle('hub-default-join-dir', () => path.join(os.homedir(), 'Music', 'DAWLab'))
   ipcMain.handle('hub-preview-invite', (_ev, input: string) => previewInvite(input))
   ipcMain.handle('hub-join-space', async (ev, input: string, parentDir: string) => {

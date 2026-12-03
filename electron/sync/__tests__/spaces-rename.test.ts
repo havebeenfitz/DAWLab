@@ -7,8 +7,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import http from 'http'
-import type { AddressInfo } from 'net'
 
 const { MOCK_HOME } = vi.hoisted(() => {
   const os = require('os')
@@ -45,7 +43,7 @@ vi.mock('../../dawvcs/core/constants', async (importOriginal) => {
 vi.mock('../../workers/metadataManager', () => ({ extractMetadataInBackground: vi.fn() }))
 vi.mock('electron', () => ({ app: { getPath: () => MOCK_HOME } }))
 
-import { setUsername, getLogsDir, VOLUMES_DIR } from '../../dawvcs/core/constants'
+import { getLogsDir, VOLUMES_DIR, setUsername } from '../../dawvcs/core/constants'
 import { getUserConfigManager } from '../../dawvcs/core/config'
 import { initProject } from '../../dawvcs/operations/init'
 import { commitProject } from '../../dawvcs/operations/commit'
@@ -53,93 +51,23 @@ import { loadLocalProjectLog, moveProjectLog, saveProjectLog } from '../../dawvc
 import { isOwnFolder, setOwnFolder } from '../../dawvcs/operations/rename'
 import { loadRegistry, getProjectPath } from '../../dawvcs/core/registry'
 import { rollbackProject } from '../../dawvcs/operations/rollback'
-import { getUnsavedChanges } from '../../dawvcs/operations/discard'
 import { getVersionChanges } from '../../dawvcs/operations/version-changes'
 import { setDawOpenCheck } from '../../dawvcs/operations/guard'
-import { saveHubSettings } from '../hub-client'
 import {
-  shareFolder, syncSpace, syncSharedProject, joinSpace, createInvite, renameAnyProject, changeMemberRole, removeMember,
-  getSpaceDetails, getLocalSpace, type SpaceSyncResult,
+  syncSpace, syncSharedProject, joinSpace, createInvite, renameAnyProject, removeMember,
+  getLocalSpace, getSpaceDetails, changeMemberRole,
 } from '../spaces-client'
-import { createHub } from '../../../server/src/app.ts'
-import { FsStorage } from '../../../server/src/storage.ts'
+import { hubUrl, startHub, stopHub, logicProject, ls, unsaved, commitIds, projectId, quiet, world } from './space-world'
 
-const KEY = 'secret-key-for-rename-tests'
 const work = path.join(MOCK_HOME, 'work')
-let server: http.Server
-let hubUrl = ''
 
-beforeAll(async () => {
-  server = http.createServer(createHub({ storage: new FsStorage(path.join(MOCK_HOME, 'hub-data')), createKey: KEY }))
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
-  hubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-})
+beforeAll(startHub)
 
 afterAll(() => {
   setDawOpenCheck(null)
-  server?.close()
+  stopHub()
   fs.rmSync(MOCK_HOME, { recursive: true, force: true })
 })
-
-/** A Logic project as Logic saves it: a folder with the .logicx package and Audio Files next to it. */
-function logicProject(dir: string, name: string, take = 'take 1') {
-  fs.mkdirSync(path.join(dir, `${name}.logicx`, 'Alternatives', '000'), { recursive: true })
-  fs.writeFileSync(path.join(dir, `${name}.logicx`, 'Alternatives', '000', 'ProjectData'), `${name} data`)
-  fs.writeFileSync(path.join(dir, `${name}.logicx`, 'Resources', 'ProjectInformation.plist').replace('/Resources/', '/'), 'info')
-  fs.mkdirSync(path.join(dir, 'Audio Files'), { recursive: true })
-  fs.writeFileSync(path.join(dir, 'Audio Files', 'gtr.wav'), take)
-}
-
-const ls = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n !== '.dawlabproject').sort() : null)
-const unsaved = async (name: string) => (await getUnsavedChanges(name)).changes.map((c) => `${c.kind} ${c.path}`)
-const commitIds = (name: string) =>
-  loadLocalProjectLog(name).branches.flatMap((b: any) => b.commits).map((c: any) => String(c.commit_id))
-const projectId = (name: string) => String(loadRegistry()[name].project_id)
-const quiet = (r: SpaceSyncResult) => ({ failed: r.failed, added: r.addedProjects })
-
-/**
- * The owner shares Library folder "Album" with one Logic project "snow"; `members` join as editors.
- * `roots` puts the owner's project or the members' copies somewhere else than the work folder (on a drive).
- */
-async function world(
-  tag: string, members: string[] = ['bob'], storageMode: 'home' | 'project' = 'project', folderName = 'snow',
-  roots: { owner?: string; members?: string } = {},
-) {
-  const owner = `${tag}-max`
-  setUsername(owner)
-  saveHubSettings({ hubUrl, hubKey: KEY })
-  const dir = path.join(roots.owner ?? work, tag, owner, folderName)
-  logicProject(dir, 'snow')
-  await initProject('snow', dir, { storageMode, author: owner })
-  await commitProject('snow', 'first take', 'main', owner)
-  const folder = getUserConfigManager(owner).createFolder('Album', null)
-  getUserConfigManager(owner).moveProject(projectId('snow'), folder.id)
-  await shareFolder(folder.id)
-  const joined: Record<string, string> = {}
-  for (const m of members) {
-    setUsername(owner)
-    const code = (await createInvite(folder.id, 'edit')).code
-    const user = `${tag}-${m}`
-    setUsername(user)
-    joined[m] = (await joinSpace(code, path.join(roots.members ?? work, tag, user))).folderId
-  }
-  return {
-    owner, folderId: folder.id, ownerDir: dir, joined,
-    as: (who: string) => setUsername(who === 'max' ? owner : `${tag}-${who}`),
-    /** The owner makes a member an admin, and the member's Mac learns it. */
-    promote: async (who: string) => {
-      setUsername(owner)
-      const id = (await getSpaceDetails(folder.id)).members.find((m) => m.name === `${tag}-${who}`)!.id
-      await changeMemberRole(folder.id, id, 'admin')
-      setUsername(`${tag}-${who}`)
-      await syncSpace(joined[who])
-    },
-    sync: (who: string) => {
-      setUsername(who === 'max' ? owner : `${tag}-${who}`)
-      return syncSpace(who === 'max' ? folder.id : joined[who])
-    },
-  }
-}
 
 describe('renaming a shared project', () => {
   it('renames folder and Logic file on every Mac, with nothing looking changed', async () => {

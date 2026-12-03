@@ -48,7 +48,7 @@ For Logic Pro projects DAWLab reads the project itself, so a version says what c
 ![The Share dialog: invites as collaborator or listener, open invite codes (blurred here), server space and people](docs/screenshots/share-folder.jpg)
 
 1. Connect your hub once in **Settings > DAWLab server** (address and hub key).
-2. Right-click a Library folder and choose **Share**. Every project in it is uploaded with its versions.
+2. Right-click a Library folder and choose **Share**. Every project in it is uploaded with its versions. The dialog shows where projects others add will go on your Mac: the folder your projects are already in. When they are in different folders, or there are none yet, pick one.
 3. Create an invite as **Collaborator** (opens projects, saves versions) or **Listener** (plays previews). Send the code privately.
 4. The folder owner always sees the open invite codes in the Share dialog. **Revoke** cancels a code; people who already joined stay. To remove someone, use the button next to their name. To share the work of running the folder, set someone's role to **Admin**: admins can invite, change roles, remove people, rename and delete projects, just like the owner. Only the owner can stop sharing.
 
@@ -56,7 +56,18 @@ For Logic Pro projects DAWLab reads the project itself, so a version says what c
 
 ![Joining a shared folder with an invite code (blurred here)](docs/screenshots/join.jpg)
 
-Click **Join shared folder...** in the sidebar and paste the code. DAWLab shows what the folder contains, then downloads its projects with their full history. A new code for a folder you are already in syncs that folder instead of joining twice.
+Click **Join shared folder...** in the sidebar and paste the code. DAWLab shows what the folder contains, then downloads its projects with their full history, into a folder named after the shared folder inside the one you pick. A new code for a folder you are already in syncs that folder instead of joining twice.
+
+### Where projects go on your Mac
+
+Each shared folder has one folder on your Mac that its projects go in, each in a folder of its own. It is in the Share dialog under **On this Mac**, with **Change...**. Folder locations never leave your Mac: what is shared is relative to each project's folder.
+
+- Projects you added stay where they are. Projects others add, and ones DAWLab downloaded, go in that folder.
+- Changing it offers to move the projects DAWLab downloaded along, within the same drive. A project open in Logic waits until you close it.
+- A folder shared before DAWLab 1.10.1 suggests the folder your projects are in once. **Keep as it is** stops that.
+- DAWLab never downloads into a folder that already has files, or that another project uses: the copy gets a folder `test (2)` instead, and comes back there if it is deleted.
+- On a drive that isn't connected, new projects wait for it. Renamed or moved in Finder, the folder is found again. Deleted, it is made again and the projects come back into it.
+- It can't be your home folder, a whole disk, a folder inside a project, or another shared folder's folder (or one inside it). DAWLab warns about Desktop and Documents, which iCloud may move to the cloud.
 
 ### Renaming a project
 
@@ -68,6 +79,7 @@ Rename a project in DAWLab and everyone in the shared folder gets the new name. 
 - When a Mac already has another project with that name, its copy becomes `hannah (2)`. When another folder has the name, the copy keeps its folder. DAWLab says so either way.
 - A project folder deleted from a Mac comes back at the next sync, under the project's name today.
 - A project on a drive that isn't connected stays as it is, and follows once the drive is back.
+- A rename made with a DAWLab older than 1.10 wasn't recorded. Each Mac works out the old name from what it knew itself (the project's name or folder there), or from the versions (one saved after the rename has the Logic file under the new name), and the Logic file follows too.
 - A name has to work as a folder name: none of `/ \ : * ? " < > |`, and no dot at the start.
 
 ### Pull and Sync

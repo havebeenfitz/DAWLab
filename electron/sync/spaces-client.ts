@@ -13,7 +13,7 @@ import path from 'path'
 
 import { getUserDir, getUsername } from '../dawvcs/core/constants'
 import { getUserConfigManager } from '../dawvcs/core/config'
-import { loadLocalProjectLog } from '../dawvcs/core/log'
+import { loadLocalProjectLog, saveProjectLog } from '../dawvcs/core/log'
 import { loadRegistry, getProjectPath } from '../dawvcs/core/registry'
 import { getProjectStorageDirs } from '../dawvcs/core/storage-location'
 import { commitExists } from '../dawvcs/core/commits'
@@ -22,8 +22,9 @@ import { isPreviewFolder } from '../dawvcs/operations/scan'
 import {
   renameProject, findMovedProjects, relinkProject, checkProjectName, rememberFolderIdentities, recordRename, projectNamed,
   applyDawFileRenames, dawFileRenamePlan, finishInterruptedRenames, folderOffline, folderRenameBlocker, setOwnFolder, isOwnFolder,
-  type FolderRename,
+  folderIdentity, unrecordedRename, renameSeenInVersions, type FolderRename,
 } from '../dawvcs/operations/rename'
+import { freeRoot, rootProblem, rootWarning, suggestRoot, type RootSuggestion } from './space-root'
 import { nextRename, numberedName, projectNameProblem, type ProjectRename } from '../../shared/renames'
 import { dawHoldingProject } from '../dawvcs/operations/guard'
 import { projectIdle } from '../dawvcs/core/project-work'
@@ -47,8 +48,15 @@ export interface LocalSpace {
   memberId: string
   role: SpaceRole
   name: string
-  /** Where projects that arrive from other members are put on this Mac. */
+  /**
+   * The shared folder's root on this Mac: projects that arrive from other
+   * members are laid out in it (see space-root.ts). Never synced.
+   */
   localRoot: string
+  /** The root was picked, or settled when sharing or joining: DAWLab doesn't suggest another. */
+  rootChosen?: boolean
+  /** The root's identity on its disk, so a root renamed or moved in Finder is found again. */
+  rootId?: string
   /** Hub project id -> local project name. */
   projects: Record<string, string>
   members?: SpaceMember[]
@@ -91,6 +99,14 @@ export interface SpaceSyncResult {
   missingFolders: string[]
   /** Projects on a drive that isn't connected: left as they are until it is. */
   offlineProjects: string[]
+  /** The root is on a drive that isn't connected: new projects wait for it. */
+  rootOffline?: string
+  /** The root is gone from this Mac and wasn't found again: new projects wait until another is picked. */
+  rootMissing?: string
+  /** The root was renamed or moved in Finder, and found again. */
+  rootMoved?: { from: string; to: string }
+  /** Your own projects are in another folder than the root (a folder shared before roots were settled). */
+  rootSuggested?: string
   failed: Array<{ project: string; error: string }>
   space: LocalSpace
 }
@@ -181,12 +197,16 @@ const writeRole = (role: SpaceRole) => (role === 'listen' ? 'listen' : 'edit')
 // ------------------------------------------------------------- operations
 
 /** Creates a space for a Library folder and uploads every project in it. */
-export async function shareFolder(folderId: string, onProgress: SyncProgress = () => {}): Promise<SpaceSyncResult> {
+export async function shareFolder(folderId: string, onProgress: SyncProgress = () => {}, root?: string): Promise<SpaceSyncResult> {
   const existing = getLocalSpace(folderId)
   if (existing) return syncSpace(folderId, onProgress)
 
   const folder = folderManager().getFolders().find((f) => f.id === folderId)
   if (!folder) throw new Error('This folder no longer exists.')
+  const picked = root ?? spaceRootInfo(folderId).root
+  const problem = rootProblem(picked, otherRoots(folderId))
+  if (problem) throw new Error(problem)
+  const localRoot = path.resolve(picked)
   const { hubUrl, hubKey } = getHubSettings()
   if (!hubUrl) throw new Error('Connect a DAWLab server first: Settings → DAWLab server.')
 
@@ -206,7 +226,8 @@ export async function shareFolder(folderId: string, onProgress: SyncProgress = (
     memberId: created.me.id,
     role: created.me.role,
     name: created.space.name,
-    localRoot: defaultRoot(created.space.name),
+    localRoot,
+    rootChosen: true,
     projects: {},
   })
   return syncSpace(folderId, onProgress)
@@ -226,6 +247,7 @@ export async function syncSpace(folderId: string, onProgress: SyncProgress = () 
     space = { ...space, name: remote.space.name, role: remote.me.role, members: remote.members }
 
     const result: SpaceSyncResult = { folderId, pushedVersions: 0, pulledVersions: 0, addedProjects: [], uploadedProjects: [], removedProjects: [], renamedProjects: [], renamedFolders: [], waitingRenames: [], restoredProjects: [], missingFolders: [], offlineProjects: [], failed: [], space }
+    space = settleRoot(space, result)
     space = await followRenames(space, remote.projects, result)
     space = await linkKeptCopies(space, remote.projects)
     space = dropDeletedProjects(space, remote.projects, result)
@@ -244,6 +266,9 @@ export async function syncSpace(folderId: string, onProgress: SyncProgress = () 
 
     // Folders laid out just now are known by their identity too, should they be renamed before the next sync.
     rememberFolderIdentities(Object.values(space.projects))
+    space = rememberRoot(space)
+    const info = spaceRootInfo(folderId, space)
+    if (!info.chosen && info.sure && info.root !== path.resolve(space.localRoot)) result.rootSuggested = info.root
     space = { ...space, lastSync: new Date().toISOString(), lastError: describeFailures(result.failed), accessClosed: undefined }
     writeSpace(space)
     return { ...result, space }
@@ -305,8 +330,14 @@ async function followRenames(space: LocalSpace, remoteProjects: SpaceProject[], 
   const byLocalName = new Map(Object.entries(projects).map(([id, name]) => [name, id]))
   noteOwnFolders({ ...space, projects }, remoteProjects)
   rememberFolderIdentities([...byLocalName.keys()])
+  // What a folder DAWLab laid out was called before it was renamed or moved in Finder (see unrecordedRename).
+  const formerFolders = new Map<string, string>()
+  // Folders found renamed or moved just now: their new name is the user's, not one the project had.
+  const movedNow = new Set<string>()
   for (const moved of findMovedProjects([...byLocalName.keys()])) {
     relinkProject(moved.name, moved.to)
+    movedNow.add(moved.name)
+    if (!isOwnFolder(moved.name)) formerFolders.set(moved.name, path.basename(moved.from))
     const folderName = path.basename(moved.to)
     // Only a folder that carried the project's name gives it its new one: a folder you named otherwise is just a folder.
     if (!canManage(space.role) || folderName === moved.name || path.basename(moved.from) !== moved.name) continue
@@ -332,6 +363,11 @@ async function followRenames(space: LocalSpace, remoteProjects: SpaceProject[], 
     // On a drive that isn't connected: left as it is, and renamed once the drive is back (syncOneProject says so).
     if (projectPath && folderOffline(projectPath)) continue
     const folder = folderRule(local)
+    // The names this Mac knew the project by, kept until the hub's renames are in (followUnrecordedRename).
+    // A folder that follows the project and wasn't renamed by hand still has a name the project had.
+    const followedFolder = folder === 'follow' && projectPath && !movedNow.has(local) ? path.basename(projectPath) : ''
+    const formerNames = [local, followedFolder, formerFolders.get(local) ?? '']
+    noteFormerNames(local, formerNames, wanted)
     const name = freeName(wanted, local)
     const folderOff = folder === 'follow' && !!projectPath && fs.existsSync(projectPath) && path.basename(projectPath) !== name
     if (local === name && !folderOff) continue
@@ -559,6 +595,8 @@ async function downloadNewRemoteProjects(
 ): Promise<LocalSpace> {
   let projects = { ...space.projects }
   const ignored = new Set(space.ignoredProjects ?? [])
+  // Nowhere to put new projects now: they wait, and the notice says why.
+  const rootAway = !!(result.rootOffline || result.rootMissing)
   for (const project of remoteProjects) {
     if (ignored.has(project.id)) continue
     if (isPreviewFolder(project.name)) {
@@ -566,6 +604,7 @@ async function downloadNewRemoteProjects(
       continue
     }
     if (projects[project.id] && loadLocalProjectLog(projects[project.id])) continue
+    if (rootAway) continue
     onProgress(`Downloading ${project.name}...`)
     try {
       const client = projectClient(space, project.id)
@@ -624,12 +663,23 @@ async function syncOneProject(
       if (besideProject) return
       folder = null
     } else if (role === 'edit') {
-      const fresh = path.join(path.dirname(folder), projectName)
-      if (fresh !== folder && fs.existsSync(fresh) && !isEmptyWorkingCopy(fresh)) {
+      // A folder of your own comes back where it was; a copy DAWLab laid out, in the shared folder's root.
+      const own = isOwnFolder(projectName)
+      const rootAway = !own && !!(result.rootOffline || result.rootMissing)
+      const home = own ? path.dirname(folder) : path.resolve(space.localRoot)
+      let fresh = path.join(home, projectName)
+      // A copy that had a number ("hannah (2)", another folder has the name) comes back under that number.
+      const numbered = path.join(home, path.basename(folder))
+      if (fs.existsSync(fresh) && !isEmptyWorkingCopy(fresh) && isNumberedAfter(path.basename(folder), projectName) && !fs.existsSync(numbered)) fresh = numbered
+      if (rootAway) {
+        // The root's notice says why: it comes back once the root is there again.
+        if (besideProject) return
+        folder = null
+      } else if (fresh !== folder && fs.existsSync(fresh) && !isEmptyWorkingCopy(fresh)) {
         result.missingFolders.push(projectName)
         if (besideProject) return
         folder = null
-      } else {
+      } else if (folder) {
         restoring = wasLaidOut(projectName)
         if (fresh !== folder) relinkProject(projectName, fresh)
         folder = fresh
@@ -641,6 +691,7 @@ async function syncOneProject(
   result.pushedVersions += counts.pushed
   result.pulledVersions += counts.pulled
   if (!folder) return
+  followUnrecordedRename(projectName)
   // A folder that was deleted, or a listener made a collaborator: lay out the newest version.
   if (role === 'edit' && isEmptyWorkingCopy(folder)) {
     await checkOutLatest(projectName, folder, 'edit', onProgress)
@@ -649,6 +700,10 @@ async function syncOneProject(
   await followDawFileRenames(projectName, result)
 }
 
+/** "hannah (2)": the folder a copy got because another folder had the project's name. */
+const isNumberedAfter = (folderName: string, name: string) =>
+  folderName.startsWith(`${name} (`) && /^ \(\d+\)$/.test(folderName.slice(name.length))
+
 /**
  * The project had its folder on this Mac at some point (DAWLab saw it, or
  * laid a version out into it). A listener's copy promoted to collaborator has
@@ -656,6 +711,47 @@ async function syncOneProject(
  */
 function wasLaidOut(projectName: string): boolean {
   return !!loadRegistry()[projectName]?.folder_id || !!loadLocalProjectLog(projectName)?.lastCheckout
+}
+
+/**
+ * Notes the names this Mac knew a project by, when they differ from the name
+ * the hub gives it now, in the project's log (never shared). After the next
+ * pull, followUnrecordedRename uses them, should the hub have no record of the rename.
+ */
+function noteFormerNames(projectName: string, names: string[], to: string) {
+  const formers = [...new Set(names.filter((n) => n && n !== to))]
+  // Only when its DAW file still carries one of them: nothing to note (and no log written every sync) otherwise.
+  if (!formers.length || !unrecordedRename(projectName, formers, to)) return
+  const log = loadLocalProjectLog(projectName)
+  if (!log) return
+  const known: string[] = Array.isArray(log.formerNames?.names) && log.formerNames.to === to ? log.formerNames.names : []
+  const all = [...new Set([...known, ...formers])]
+  if (all.length === known.length) return
+  saveProjectLog(projectName, { ...log, formerNames: { names: all, to } })
+}
+
+/**
+ * A rename made by a DAWLab from before renames were recorded has no record on
+ * the hub, so the DAW file wouldn't follow it. Once the hub's renames are in,
+ * the names this Mac knew (noteFormerNames) tell its old name, and the rename
+ * is recorded on this Mac only (see unrecordedRename). Kept until the folder is
+ * there to look at.
+ */
+function followUnrecordedRename(projectName: string) {
+  const folder = getProjectPath(projectName)
+  if (!folder || !fs.existsSync(folder)) return
+  const log = loadLocalProjectLog(projectName)
+  const noted = log?.formerNames
+  let rename: ProjectRename | null = null
+  if (noted) {
+    const names: string[] = Array.isArray(noted.names) ? noted.names.filter((n: unknown) => typeof n === 'string') : []
+    rename = typeof noted.to === 'string' ? unrecordedRename(projectName, names, noted.to) : null
+    const { formerNames: _done, ...rest } = log
+    saveProjectLog(projectName, rest)
+  }
+  // A Mac that already took the new name and folder (DAWLab 1.10.0 got that far) knows no old name: the versions may.
+  rename ??= renameSeenInVersions(projectName)
+  if (rename) recordRename(projectName, rename)
 }
 
 /** The DAW file takes the project's name once the log has the rename, unless the DAW has the project open. */
@@ -894,6 +990,12 @@ export async function joinSpace(input: string, parentDir: string, onProgress: Sy
     const space = getLocalSpace(preview.alreadyIn.folderId)
     if (space) return syncSpace(ensureLibraryFolder(space).folderId, onProgress)
   }
+  // Where its projects will go, checked before the invite is used up: never another shared folder's, nor a place that can't hold them.
+  const rejoining = findJoined(hubUrl, preview.space.id)
+  const others = listLocalSpaces().filter((s) => s.folderId !== rejoining?.folderId && s.localRoot).map((s) => s.localRoot)
+  const root = freeRoot(path.join(path.resolve(parentDir || '.'), safeFolderName(preview.space.name)), others)
+  const problem = rejoining ? null : rootProblem(parentDir && path.isAbsolute(parentDir) ? root : '', others)
+  if (problem) throw new Error(problem)
   const res = await hubFetch(`${hubUrl}/api/join`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -924,7 +1026,8 @@ export async function joinSpace(input: string, parentDir: string, onProgress: Sy
     memberId: joined.me.id,
     role: joined.me.role,
     name: joined.space.name,
-    localRoot: path.join(parentDir, safeFolderName(joined.space.name)),
+    localRoot: root,
+    rootChosen: true,
     projects: {},
   })
   return syncSpace(folderId, onProgress)
@@ -1051,6 +1154,189 @@ function memberName(): string {
 
 function defaultRoot(spaceName: string) {
   return path.join(os.homedir(), 'Music', 'DAWLab', safeFolderName(spaceName))
+}
+
+/**
+ * The root was picked by someone, not by DAWLab: chosen (or kept) in the Share
+ * dialog, or, for a folder shared before that, picked when joining. Before
+ * 1.10.1 only the sharer's root was DAWLab's pick, in ~/Music/DAWLab.
+ */
+function rootSettled(space: LocalSpace): boolean {
+  if (space.rootChosen) return true
+  return space.role !== 'owner' && path.dirname(path.resolve(space.localRoot)) !== path.dirname(defaultRoot('x'))
+}
+
+// ------------------------------------------------------------- root
+
+/** The roots of the other shared folders on this Mac. */
+function otherRoots(folderId: string): string[] {
+  return listLocalSpaces().filter((s) => s.folderId !== folderId && s.localRoot).map((s) => s.localRoot)
+}
+
+/**
+ * Your own project folders in a Library folder: all its projects before it is
+ * shared; once shared, the ones you added (not copies DAWLab laid out).
+ */
+function ownProjectPaths(folderId: string, space: LocalSpace | null): string[] {
+  const registry = loadRegistry()
+  const folderOf = folderManager().getProjectFolderMap()
+  const names = space
+    ? Object.values(space.projects)
+    : Object.keys(registry).filter((n) => folderOf[registry[n]?.project_id] === folderId)
+  return names
+    .filter((n) => registry[n] && !isPreviewFolder(n) && (!space || registry[n].own_folder))
+    .map((n) => String(registry[n].path))
+}
+
+export interface SpaceRootInfo extends RootSuggestion {
+  /** The root now (null before the folder is shared). */
+  current: string | null
+  /** The root was picked or settled: no suggestion is made. */
+  chosen: boolean
+  /** A caution about the suggested root (iCloud). */
+  warning: string | null
+  /** Projects DAWLab laid out, with the folder each is in: those outside a root can move into it. */
+  laidOut: Array<{ project: string; folder: string }>
+}
+
+/** Where a Library folder's projects go on this Mac, and what DAWLab suggests (see space-root.ts). */
+export function spaceRootInfo(folderId: string, space: LocalSpace | null = getLocalSpace(folderId)): SpaceRootInfo {
+  const others = otherRoots(folderId)
+  const name = space?.name ?? folderManager().getFolders().find((f) => f.id === folderId)?.name ?? 'Shared folder'
+  const fallback = space ? path.resolve(space.localRoot) : freeRoot(defaultRoot(name), others)
+  const suggestion = suggestRoot(ownProjectPaths(folderId, space), fallback, others)
+  const registry = loadRegistry()
+  const current = space ? path.resolve(space.localRoot) : null
+  const laidOut = Object.values(space?.projects ?? {})
+    .filter((n) => {
+      const e = registry[n]
+      // Only copies with a folder on this Mac: nothing to move for a listener's copy or a deleted one.
+      return e && !e.own_folder && !isPreviewFolder(n) && typeof e.path === 'string' && e.path !== 'NA' && e.path !== '/' && fs.existsSync(e.path)
+    })
+    .map((n) => ({ project: n, folder: path.dirname(path.resolve(String(registry[n].path))) }))
+  return { ...suggestion, current, chosen: !!space && rootSettled(space), warning: rootWarning(suggestion.root), laidOut }
+}
+
+/**
+ * Where the root is before anything is downloaded into it. On a drive that
+ * isn't connected: new projects wait for it. Renamed or moved in Finder (next
+ * to where it was): found again by its identity, with the projects in it.
+ * Deleted: made again. Gone with the folder it was in: new projects wait until
+ * another root is picked. The notices say which.
+ */
+function settleRoot(space: LocalSpace, result: SpaceSyncResult): LocalSpace {
+  const root = path.resolve(space.localRoot)
+  if (fs.existsSync(root)) return space
+  if (folderOffline(root)) {
+    result.rootOffline = root
+    return space
+  }
+  if (!space.rootId) return space // never made yet: the first download makes it
+  const found = siblingsWithIdentity(root, space.rootId)
+  if (found.length !== 1) {
+    // Deleted: it is made again, and deleted projects come back into it, as any deleted folder does.
+    if (fs.existsSync(path.dirname(root))) return { ...space, rootId: undefined }
+    // Not even the folder it was in is there (a Mac set up again, under another user name, say): ask.
+    result.rootMissing = root
+    return space
+  }
+  const to = found[0]
+  const registry = loadRegistry()
+  for (const n of Object.values(space.projects)) {
+    const p = registry[n]?.path
+    if (typeof p !== 'string' || !p.startsWith(root + path.sep)) continue
+    const moved = path.join(to, path.relative(root, p))
+    if (fs.existsSync(moved)) relinkProject(n, moved)
+  }
+  result.rootMoved = { from: root, to }
+  const next = { ...space, localRoot: to }
+  writeSpace(next)
+  return next
+}
+
+function siblingsWithIdentity(dir: string, id: string): string[] {
+  const parent = path.dirname(dir)
+  let names: string[]
+  try { names = fs.readdirSync(parent) } catch { return [] }
+  return names.map((n) => path.join(parent, n)).filter((d) => d !== dir && folderIdentity(d) === id)
+}
+
+/** Notes the root's identity once it exists, so a rename in Finder is recognised later. */
+function rememberRoot(space: LocalSpace): LocalSpace {
+  const id = folderIdentity(path.resolve(space.localRoot))
+  return id && id !== space.rootId ? { ...space, rootId: id } : space
+}
+
+export interface RootChange {
+  root: string
+  /** Projects moved into the new root. */
+  moved: string[]
+  /** Projects that stay where they are, and why. */
+  kept: Array<{ project: string; reason: string }>
+  /** Projects open in their DAW: they stay; change the folder again after closing them. */
+  waiting: Array<{ project: string; app: string }>
+}
+
+/**
+ * Makes `root` the shared folder's root on this Mac (the same root again: just
+ * the move). With `move`, the projects DAWLab laid out elsewhere move into it, each only when that is a plain
+ * move on the same disk and nothing is in its place; your own folders stay
+ * where they are. Callers keep syncs of this folder out of the way (whileFolderIdle).
+ */
+export async function setSpaceRoot(folderId: string, root: string, opts: { move: boolean }): Promise<RootChange> {
+  const space = mustSpace(folderId)
+  const problem = rootProblem(root, otherRoots(folderId))
+  if (problem) throw new Error(problem)
+  const target = path.resolve(root)
+  if (folderOffline(target)) throw new Error('That folder is on a drive that isn’t connected.')
+  fs.mkdirSync(target, { recursive: true })
+  const next = rememberRoot({ ...space, localRoot: target, rootChosen: true, rootId: undefined })
+  writeSpace(next)
+  const movable = opts.move ? spaceRootInfo(folderId, next).laidOut.filter((p) => p.folder !== target).map((p) => p.project) : []
+  const change: RootChange = { root: target, moved: [], kept: [], waiting: [] }
+  const rootDisk = fs.statSync(target).dev
+  for (const name of movable) {
+    const from = String(loadRegistry()[name]?.path ?? '')
+    const to = path.join(target, path.basename(from))
+    if (!from || !fs.existsSync(from)) {
+      change.kept.push({ project: name, reason: folderOffline(from) ? 'it’s on a drive that isn’t connected' : 'its folder isn’t on this Mac' })
+      continue
+    }
+    if (fs.existsSync(to)) {
+      change.kept.push({ project: name, reason: `there is already a folder named “${path.basename(from)}” there` })
+      continue
+    }
+    if (fs.statSync(from).dev !== rootDisk) {
+      change.kept.push({ project: name, reason: 'it’s on another drive, and DAWLab only moves folders within a drive' })
+      continue
+    }
+    const app = await dawHoldingProject(name)
+    if (app) {
+      change.waiting.push({ project: name, app })
+      continue
+    }
+    await projectIdle(name)
+    try {
+      fs.renameSync(from, to)
+      relinkProject(name, to)
+      stopDraftWatch(name) // the page watching it opens again at the new place
+      change.moved.push(name)
+    } catch (err) {
+      change.kept.push({ project: name, reason: messageOf(err) })
+    }
+  }
+  return change
+}
+
+/** What stands against `root` as the shared folder's root (null when nothing), and a caution that doesn't stop it. */
+export function checkSpaceRoot(folderId: string, root: string): { problem: string | null; warning: string | null } {
+  const problem = rootProblem(root, otherRoots(folderId))
+  return { problem, warning: problem ? null : rootWarning(root) }
+}
+
+/** Keeps the root as it is: DAWLab stops suggesting the folder your projects are in. */
+export function keepSpaceRoot(folderId: string) {
+  writeSpace({ ...mustSpace(folderId), rootChosen: true })
 }
 
 function safeFolderName(name: string) {

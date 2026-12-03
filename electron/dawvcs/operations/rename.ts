@@ -14,7 +14,8 @@ import { loadRegistry, saveRegistry } from '../core/registry'
 import { loadLocalProjectLog, saveProjectLog, moveProjectLog, strandedLogName } from '../core/log'
 import { resolveStorageDirs, getProjectStorageDirs, type StorageMode } from '../core/storage-location'
 import { getWorkingFileMap, projectRenames } from '../core/working-files'
-import { cleanRenames, isDawFileName, mergeRenames, projectNameProblem, renamedDawFile, type ProjectRename } from '../../../shared/renames'
+import { getCommitFileMap } from '../core/commits'
+import { cleanRenames, isDawFileName, mergeRenames, nextRename, projectNameProblem, renamedDawFile, type ProjectRename } from '../../../shared/renames'
 
 /** The other project on this Mac called `name`, ignoring case as a Mac's disk does; null when there is none. */
 export function projectNamed(name: string, except?: string): string | null {
@@ -226,6 +227,100 @@ export function recordRename(projectName: string, rename: ProjectRename) {
   if (renames.length !== cleanRenames(log.renames).length) saveProjectLog(projectName, { ...log, renames })
 }
 
+/**
+ * A rename an older DAWLab made without noting it (before renames were
+ * recorded), worked out only from names this Mac itself had for the project:
+ * its name here, or its folder's name when DAWLab laid that folder out. It
+ * counts only when the DAW file at the top of the project folder still carries
+ * that name, nothing there carries the new one yet, and the log's renames
+ * don't already take the file there. Returns the rename to record, or null.
+ */
+export function unrecordedRename(projectName: string, formerNames: string[], newName: string): ProjectRename | null {
+  const root = loadRegistry()[projectName]?.path
+  if (!usable(root)) return null
+  const log = loadLocalProjectLog(projectName)
+  if (!log) return null
+  let entries: string[]
+  try { entries = fs.readdirSync(root) } catch { return null }
+  const bases = new Set(entries.filter(isDawFileName).map((n) => n.slice(0, n.lastIndexOf('.')).normalize('NFC')))
+  const target = newName.normalize('NFC')
+  if (projectNameProblem(target) || bases.has(target)) return null
+  const renames = cleanRenames(log.renames)
+  for (const raw of formerNames) {
+    const named = raw.normalize('NFC')
+    // A copy numbered on this Mac ("snow (2)") still has the DAW file of the name it was given ("snow").
+    for (const former of [named, named.replace(/ \(\d+\)$/, '')]) {
+      if (former === target || projectNameProblem(former) || !bases.has(former)) continue
+      const probe = `${former}.logicx`
+      if (renamedDawFile(probe, renames) === `${target}.logicx`) return null
+      return nextRename(renames, former, target)
+    }
+  }
+  return null
+}
+
+/** What renameSeenInVersions last looked at, per project folder. */
+const versionsLookedAt = new Map<string, string>()
+
+/**
+ * A rename an older DAWLab made without noting it, seen in the versions: one
+ * version has the DAW file `snow.logicx` at the top of the project, the version
+ * saved on top of it has the same files but `hannah.logicx`, named after the
+ * project today (the Mac that renamed it saved after the rename). It counts
+ * only when the project folder here still has `snow.logicx` and no
+ * `hannah.logicx`, and the log's renames don't already take the file there.
+ * Returns the rename to record, or null.
+ */
+export function renameSeenInVersions(projectName: string): ProjectRename | null {
+  const root = loadRegistry()[projectName]?.path
+  if (!usable(root)) return null
+  const log = loadLocalProjectLog(projectName)
+  if (!log) return null
+  // A copy numbered on this Mac ("hannah (2)") has the DAW file of the project's name ("hannah").
+  const target = String(log.name ?? projectName).normalize('NFC').replace(/ \(\d+\)$/, '')
+  if (projectNameProblem(target)) return null
+  let entries: string[]
+  try { entries = fs.readdirSync(root) } catch { return null }
+  const here = new Set(entries.filter(isDawFileName).map((n) => n.normalize('NFC')))
+  const baseOf = (n: string) => n.slice(0, n.lastIndexOf('.'))
+  const extOf = (n: string) => n.slice(n.lastIndexOf('.')).toLowerCase()
+  if (!here.size || [...here].some((n) => baseOf(n) === target)) return null
+  const renames = cleanRenames(log.renames)
+  const commits = (Array.isArray(log.branches) ? log.branches : []).flatMap((b: any) => Array.isArray(b?.commits) ? b.commits : [])
+  // Looked at already with these versions, files and renames: nothing new to see (it runs at every sync).
+  const seen = JSON.stringify([target, commits.length, [...here].sort(), renames.length])
+  if (versionsLookedAt.get(root) === seen) return null
+  versionsLookedAt.set(root, seen)
+  const { commitsDir } = getProjectStorageDirs(projectName)
+  const tops = new Map<string, Set<string> | null>()
+  const topOf = (id: string) => {
+    if (!tops.has(id)) {
+      try {
+        const files = getCommitFileMap(projectName, id, commitsDir).map((e) => e.path.split('/')[0].normalize('NFC'))
+        tops.set(id, new Set(files.filter(isDawFileName)))
+      } catch {
+        tops.set(id, null)
+      }
+    }
+    return tops.get(id)!
+  }
+  for (const c of commits) {
+    if (!c?.parent || !c?.commit_id) continue
+    const after = topOf(String(c.commit_id))
+    const before = after && topOf(String(c.parent))
+    if (!after || !before) continue
+    const gone = [...before].filter((n) => !after.has(n))
+    const came = [...after].filter((n) => !before.has(n))
+    if (gone.length !== 1 || came.length !== 1) continue
+    const [from, to] = [gone[0], came[0]]
+    const former = baseOf(from)
+    if (baseOf(to) !== target || extOf(from) !== extOf(to) || !here.has(from) || projectNameProblem(former)) continue
+    if (renamedDawFile(from, renames) === to) return null
+    return nextRename(renames, former, target)
+  }
+  return null
+}
+
 /** DAW files at the top of the project folder still named after a former project name, and their new names. */
 export function dawFileRenamePlan(projectName: string): Array<{ from: string; to: string }> {
   const renames = projectRenames(projectName)
@@ -300,7 +395,7 @@ function sameFile(a: string, b: string): boolean {
  * so the disk's own number (which can change when a drive is plugged in again)
  * is left out.
  */
-function folderIdentity(dir: string): string | null {
+export function folderIdentity(dir: string): string | null {
   try {
     const st = fs.statSync(dir, { bigint: true })
     return st.isDirectory() ? st.ino.toString() : null

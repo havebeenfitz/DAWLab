@@ -67,6 +67,50 @@ export interface RenameNotices {
   restoredProjects?: string[]
   missingFolders?: string[]
   offlineProjects?: string[]
+  /** The shared folder's folder on this Mac is on a drive that isn't connected. */
+  rootOffline?: string
+  /** The shared folder's folder is gone from this Mac, with the folder it was in. */
+  rootMissing?: string
+  /** The shared folder's folder was renamed or moved in Finder, and found again. */
+  rootMoved?: { from: string; to: string }
+  /** Your own projects are in another folder than the one new projects go to. */
+  rootSuggested?: string
+}
+
+/** Where a shared folder's projects go on this Mac, and what DAWLab suggests. */
+export interface RootInfo {
+  root: string
+  /** The suggestion follows from where your projects are: nothing to ask. */
+  sure: boolean
+  reason?: 'mixed' | 'none' | 'unusable' | 'taken'
+  /** The folder now (null before sharing). */
+  current: string | null
+  /** Picked or settled: no suggestion is shown. */
+  chosen: boolean
+  warning: string | null
+  /** Projects DAWLab laid out, with the folder each is in: those outside a folder can move into it. */
+  laidOut: Array<{ project: string; folder: string }>
+}
+
+export interface RootChange {
+  root: string
+  moved: string[]
+  kept: Array<{ project: string; reason: string }>
+  waiting: Array<{ project: string; app: string }>
+}
+
+/** This Mac's home folder, once loadHome() has asked for it. */
+let homeDir = ''
+
+/** Asks the main process for the home folder, once. */
+export async function loadHome(): Promise<string> {
+  if (!homeDir) homeDir = (await invoke<string | null>('hub-home').catch(() => null)) ?? ''
+  return homeDir
+}
+
+/** "~/Music/Logic/Chigura" for a path in your home folder; any other path as it is. */
+export function shortPath(p: string, home = homeDir): string {
+  return home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p
 }
 
 /**
@@ -109,6 +153,30 @@ export function renameMessages(r: RenameNotices, seen: Set<string>): Array<{ tit
     out.push({
       title: `“${name}” can’t come back yet`,
       body: `Its folder was gone from this Mac, and another folder called “${name}” is in its place. Rename or move that one, then press Sync now.`,
+    })
+  }
+  if (r.rootMoved) {
+    out.push({ title: 'Shared folder found at its new place', body: `New projects now go to ${shortPath(r.rootMoved.to)}.` })
+  }
+  if (r.rootOffline && !seen.has(`root\u0000offline\u0000${r.rootOffline}`)) {
+    seen.add(`root\u0000offline\u0000${r.rootOffline}`)
+    out.push({
+      title: 'New projects are waiting for a drive',
+      body: `They go to ${shortPath(r.rootOffline)}, on a drive that isn’t connected. Connect it, and they come down.`,
+    })
+  }
+  if (r.rootMissing && !seen.has(`root\u0000missing\u0000${r.rootMissing}`)) {
+    seen.add(`root\u0000missing\u0000${r.rootMissing}`)
+    out.push({
+      title: 'New projects have nowhere to go',
+      body: `${shortPath(r.rootMissing)} isn’t on this Mac anymore. Pick another folder in the shared folder’s Share settings.`,
+    })
+  }
+  if (r.rootSuggested && !seen.has(`root\u0000suggested\u0000${r.rootSuggested}`)) {
+    seen.add(`root\u0000suggested\u0000${r.rootSuggested}`)
+    out.push({
+      title: 'New projects could go next to yours',
+      body: `Your projects are in ${shortPath(r.rootSuggested)}. Open the shared folder’s Share settings to put new ones there too.`,
     })
   }
   for (const name of r.offlineProjects ?? []) {
@@ -183,7 +251,16 @@ export const hub = {
   getFolder: (folderId: string) => invoke<SharedFolder | null>('hub-get-space', folderId),
   getProjectFolder: (projectName: string) => invoke<SharedFolder | null>('hub-get-project-space', projectName),
   details: (folderId: string) => invoke<SpaceDetails>('hub-space-details', folderId),
-  shareFolder: (folderId: string) => invoke<SharedFolder>('hub-share-folder', folderId),
+  shareFolder: (folderId: string, root?: string) => invoke<SharedFolder>('hub-share-folder', folderId, root),
+  /** Where the folder's projects go on this Mac, and what DAWLab suggests. */
+  rootInfo: (folderId: string) => invoke<RootInfo>('hub-root-info', folderId),
+  /** A new folder for the shared folder's projects; `move` takes the ones DAWLab put in the old one along. */
+  setRoot: (folderId: string, root: string, move: boolean) => invoke<RootChange>('hub-set-root', folderId, root, move),
+  /** Keeps the folder as it is: no more suggestions. */
+  keepRoot: (folderId: string) => invoke<boolean>('hub-keep-root', folderId),
+  /** Whether a folder can be the shared folder's folder, and a caution about it. */
+  checkRoot: (folderId: string, root: string) => invoke<{ problem: string | null; warning: string | null }>('hub-check-root', folderId, root),
+  pickFolder: () => invoke<string | null>('pick-folder'),
   syncFolder: (folderId: string) => invoke<SharedFolder | null>('hub-sync-space', folderId),
   syncAll: () => invoke<boolean>('hub-sync-all'),
   syncNow: (folderId: string) => invoke<SyncNowResult>('hub-sync-space-now', folderId),
