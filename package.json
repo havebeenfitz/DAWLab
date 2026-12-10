@@ -1,7 +1,7 @@
 {
   "name": "dawlab",
   "private": true,
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Local-first, Git-like version control for DAW project files (Ableton, FL Studio, Logic Pro, Pro Tools, Reaper), packaged as a cross-platform desktop app.",
   "author": "Oleg Mrynskyi <omrynskyi@gmail.com>",
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -45,7 +45,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.1.2",
     "autoprefixer": "^10.4.22",
-    "electron": "^45.6.1",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",

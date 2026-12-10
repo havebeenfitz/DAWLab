@@ -1,7 +1,7 @@
 # DAWLab Hub: the self-hostable sharing server (not the desktop app).
 #   docker build -t dawlab-hub .
 #   docker run -p 8080:8080 -v dawlab-hub:/data -e HUB_CREATE_KEY=change-me dawlab-hub
-FROM node:26-alpine
+FROM node:26.15.0-alpine
 
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
