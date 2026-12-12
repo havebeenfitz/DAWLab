@@ -521,3 +521,5 @@
 }
 /* Project settings scroll on their own: on wide windows the page itself doesn't. */
 .history-settings { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 32px; }
+.history-header .btn-pill:disabled { opacity: 0.4; cursor: not-allowed; }
+.history-header .btn-pill:disabled:hover { background-color: #1C1C1C; border-color: transparent; }

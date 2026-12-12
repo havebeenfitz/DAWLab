@@ -74,6 +74,8 @@ export const notify = {
   /** Stays until a button or the close button is pressed. */
   ask: (title: string, detail: string, actions: NoticeAction[]) => push('info', title, detail, 0, actions),
   success: (title: string, detail?: string) => push('success', title, detail),
+  /** Goes away by itself like `info`, with buttons (e.g. Undo) until then. */
+  withActions: (title: string, detail: string, actions: NoticeAction[]) => push('info', title, detail, undefined, actions),
   error: (title: string, detail?: unknown) =>
     push('error', title, detail === undefined ? undefined : typeof detail === 'string' ? detail : errorMessage(detail)),
 };

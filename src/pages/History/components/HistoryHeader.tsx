@@ -5,7 +5,7 @@ import { dawInfo } from '@/lib/daw';
 import type { ProjectAccess } from '@/hooks/useProjectAccess';
 import { relativeTime, type SyncStatus } from '@/components/Sharing/hub';
 import { TransferBar } from '@/components/Sharing/TransferBar';
-import { WorkingToggle } from '@/components/Sharing/Working';
+import { Presence } from '@/components/Sharing/Working';
 import type { ProjectWorking } from '@/components/Sharing/hub';
 import type { TransferProgress } from '../../../../shared/transfer-progress';
 
@@ -31,9 +31,9 @@ interface Props {
 }
 
 /**
- * Top bar of a project: where you are and how it's shared on the left (the
- * sync state is also Pull), then Alternatives, I'm working, Open in, Share
- * and Settings. Saving and Discard are
+ * Top bar of a project: where you are, who works on it (their avatar next to
+ * the name) and how it's shared (the sync state is also Pull), then
+ * Alternatives, Open in, Share and Settings. Saving and Discard are
  * on the Unsaved changes card of the rail.
  */
 export function HistoryHeader(p: Props) {
@@ -41,6 +41,9 @@ export function HistoryHeader(p: Props) {
   const shared = p.access.folder;
   const sync = shared ? p.sync : undefined;
   const syncing = p.syncStatus?.state === 'syncing';
+  // Someone else works on it: opening it here waits until you take it over.
+  const claim = p.workingFlag?.working.claim;
+  const busyWith = claim && !claim.mine ? claim.name : null;
   return (
     <div className="history-header">
       {/* Where you are */}
@@ -60,6 +63,9 @@ export function HistoryHeader(p: Props) {
             <span className="text-white text-[17px] font-semibold truncate">{p.projectName || 'Project'}</span>
             <span className="text-[#444] mx-1.5 text-[17px] font-normal" aria-hidden>/</span>
             <span className="text-gray-400 text-[14px] font-medium whitespace-nowrap" title="Current alternative">{p.alternative || 'main'}</span>
+            {p.workingFlag && !p.showSettings && (
+              <Presence place="header" working={p.workingFlag.working} busy={p.workingFlag.busy} onToggle={p.workingFlag.onToggle} />
+            )}
           </h2>
           {shared && (
             <span className="header-status">
@@ -113,11 +119,14 @@ export function HistoryHeader(p: Props) {
       {/* Actions */}
       <div className="history-header-actions">
         {sync?.pulling && sync.transfer && <TransferBar transfer={sync.transfer} compact />}
-        {p.workingFlag && !p.showSettings && (
-          <WorkingToggle working={p.workingFlag.working} busy={p.workingFlag.busy} onToggle={p.workingFlag.onToggle} />
-        )}
         {!p.showSettings && !p.access.isListener && (
-          <button type="button" className="btn-pill group px-5" onClick={p.onOpenInDaw} title={`Open in ${daw.name}`}>
+          <button
+            type="button"
+            className="btn-pill group px-5"
+            onClick={p.onOpenInDaw}
+            disabled={!!busyWith}
+            title={busyWith ? `${busyWith} is working on it. Take it over first` : `Open in ${daw.name}`}
+          >
             <span className="text-gray-400 group-hover:text-white pill-label">Open in</span>
             {daw.logo ? <img src={daw.logo} alt={daw.name} className="w-[18px] h-[18px] object-contain" /> : <span>{daw.name}</span>}
           </button>

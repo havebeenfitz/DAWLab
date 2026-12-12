@@ -6,14 +6,14 @@ const calls = (page: Page, name: "workingCalls" | "commitCalls") =>
 test.describe("I'm working on it", () => {
   test("a checkbox in the project header: on, then off", async ({ page }) => {
     await page.goto("/?view=working");
-    const box = page.getByRole("checkbox", { name: "I’m working" });
+    const box = page.getByRole("heading").getByRole("checkbox");
     await expect(box).toHaveAttribute("aria-checked", "false");
     await box.click();
     await expect(box).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("tile-Ghost Trail").getByText("You’re on it")).toBeVisible();
+    await expect(page.getByTestId("tile-Ghost Trail").getByRole("checkbox", { name: "You’re working on it" })).toBeVisible();
     await box.click();
     await expect(box).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByTestId("tile-Ghost Trail").getByText(/on it/)).toHaveCount(0);
+    await expect(page.getByTestId("tile-Ghost Trail").getByRole("checkbox", { name: "I’m working on it" })).toHaveCount(1);
     expect(await calls(page, "workingCalls")).toEqual([["Ghost Trail", true], ["Ghost Trail", false]]);
   });
 
@@ -38,12 +38,13 @@ test.describe("I'm working on it", () => {
 
   test("someone else's flag: their name everywhere, Save waits, and taking over asks first", async ({ page }) => {
     await page.goto("/?view=working&claim=other");
-    const box = page.getByRole("checkbox", { name: "Lena is working" });
+    const box = page.getByRole("heading").getByRole("checkbox", { name: "Lena is working on it" });
     await expect(box).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByRole("button", { name: /Open in/ })).toBeDisabled();
     await expect(page.getByRole("note")).toContainText("Lena is working on it since");
     await page.getByLabel("Version message").fill("bridge");
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-    await expect(page.getByTestId("tile-Night Drive").getByText("Lena is on it")).toBeVisible();
+    await expect(page.getByTestId("tile-Night Drive").getByRole("checkbox", { name: "Lena is working on it" })).toBeVisible();
 
     await box.click();
     const dialog = page.getByRole("dialog");
@@ -53,16 +54,19 @@ test.describe("I'm working on it", () => {
 
     await page.getByRole("button", { name: "Take over to save" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Take over" }).click();
-    await expect(page.getByRole("checkbox", { name: "I’m working" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("heading").getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: /Open in/ })).toBeEnabled();
     expect(await calls(page, "workingCalls")).toEqual([["Ghost Trail", true]]);
   });
 
   test("a listener sees who is working, and can't change it", async ({ page }) => {
     await page.goto("/?view=working&claim=other&listen=1");
-    const box = page.getByRole("checkbox", { name: "Lena is working" });
+    const box = page.getByRole("heading").getByRole("checkbox", { name: "Lena is working on it" });
     await expect(box).toBeDisabled();
     await page.goto("/?view=working&listen=1");
-    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    // Nobody on it: nothing to show a listener, and no spot to click.
+    await expect(page.getByRole("heading").getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByTestId("tile-Snow").getByRole("checkbox")).toHaveCount(0);
   });
 });

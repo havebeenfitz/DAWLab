@@ -1,5 +1,5 @@
 import { Music, AudioLines, Users } from 'lucide-react';
-import { WorkingBadge } from '@/components/Sharing/Working';
+import { Presence } from '@/components/Sharing/Working';
 import { TagChip } from '@/components/ui/TagChip';
 import type { Project, Folder, AudioItem } from '@/types/library';
 import { audioMetaLine, getProjectIcon, projectMetaLine } from '../libraryDisplay';
@@ -125,6 +125,7 @@ export function ProjectTile({ ctx, item: project }: TileProps<Project>) {
         ) : (
           <div className="generic-icon"><Music size={32} /></div>
         )}
+        <Presence place="tile" working={ctx.working[project.name]} onToggle={() => ctx.onToggleWorking(project.name)} />
         {project.hasPreview && (
           <PreviewToggleButton
             className="item-preview-btn"
@@ -139,7 +140,6 @@ export function ProjectTile({ ctx, item: project }: TileProps<Project>) {
       <TilePlaybar ctx={ctx} id={project.id} />
       <span className="item-label">{project.name}</span>
       <span className="item-sublabel">{projectMetaLine(project)}</span>
-      <WorkingBadge claim={ctx.working[project.name]?.claim} />
       <TileTags tags={project.tags || []} tagColors={ctx.tagColors} />
     </div>
   );

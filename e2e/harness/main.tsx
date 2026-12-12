@@ -17,6 +17,9 @@ import { HistoryHeader } from "../../src/pages/History/components/HistoryHeader"
 import { CommitGraph } from "../../src/components/CommitGraph";
 import { ConfirmHost } from "../../src/components/DawGuard/ConfirmHost";
 import { ProjectTile } from "../../src/pages/Library/components/GridItems";
+import { ContextMenu } from "../../src/components/ContextMenu";
+import { buildProjectMenuItems } from "../../src/pages/Library/contextMenuItems";
+import { toggleProjectWorking } from "../../src/hooks/useWorking";
 import { useProjectWorking, useWorkingFlags } from "../../src/hooks/useWorking";
 import type { ProjectWorking } from "../../src/components/Sharing/hub";
 
@@ -170,6 +173,7 @@ function Working() {
   const flag = useProjectWorking("Ghost Trail");
   const flags = useWorkingFlags();
   const [keep, setKeep] = useState(true);
+  const [menu, setMenu] = useState<{ x: number; y: number; name: string } | null>(null);
   const [message, setMessage] = useState("");
   const claim = flag.working?.claim ?? null;
   const folder = sharedFolder();
@@ -215,12 +219,20 @@ function Working() {
           {Object.keys(flags).map((name) => (
             <div key={name} data-testid={`tile-${name}`}>
               <ProjectTile
-                ctx={{ ...tileCtx, working: flags } as any}
+                ctx={{ ...tileCtx, working: flags, onToggleWorking: (n: string) => { void toggleProjectWorking(n, flags[n]); }, onProjectContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, name }); } } as any}
                 item={{ id: name, name, daw: "Logic Pro", created_at: "20261211184500", tags: [], hasPreview: true } as any}
               />
             </div>
           ))}
         </div>
+        {menu && (() => {
+          const w = flags[menu.name];
+          const items = buildProjectMenuItems({
+            close: () => setMenu(null), open: noop, share: noop, manageTags: noop, rename: noop,
+            working: w?.canSet ? { mine: !!w.claim?.mine, takeFrom: w.claim && !w.claim.mine ? w.claim.name : undefined, toggle: () => { void toggleProjectWorking(menu.name, w); } } : undefined,
+          });
+          return <ContextMenu x={menu.x} y={menu.y} items={items} />;
+        })()}
       </div>
     </div>
   );

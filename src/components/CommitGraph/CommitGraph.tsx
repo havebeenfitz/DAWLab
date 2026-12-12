@@ -15,7 +15,7 @@ import { ContextMenu, createCommitMenuItems } from "@/components/ContextMenu";
 import { InputModal } from "@/components/InputModal";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { TagChip } from "@/components/ui/TagChip";
-import { sinceText } from "@/components/Sharing/Working";
+import { personColor, sinceText } from "@/components/Sharing/Working";
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -558,7 +558,7 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
                   )}
                   {workingOnSave && !workingOnSave.mine && (
                     <div className="unsaved-working-other" role="note">
-                      <span className="working-dot" aria-hidden />
+                      <span className="presence-avatar small" style={{ "--person": personColor(workingOnSave.name) } as React.CSSProperties} aria-hidden>{workingOnSave.name.trim()[0]?.toUpperCase()}</span>
                       <span>{workingOnSave.name} is working on it {sinceText(workingOnSave.since)}.</span>
                       {workingOnSave.takeOver && (
                         <button type="button" className="unsaved-working-take" onClick={workingOnSave.takeOver}>Take over to save</button>

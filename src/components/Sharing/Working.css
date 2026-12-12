@@ -1,21 +1,45 @@
-/* "I'm working on it": green when it's you, amber when it's someone else. */
-.working-dot { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; flex: none; }
-
-.working-badge {
-  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
-  padding: 1px 7px; border-radius: 999px; font-size: 11px; line-height: 16px;
-  color: #fbbf24; background: rgba(251, 191, 36, 0.12);
+/* Presence: who works on a shared project, as their avatar. */
+.presence {
+  display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; cursor: pointer; flex: none;
 }
-.working-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.working-badge.mine { color: #4ade80; background: rgba(74, 222, 128, 0.12); }
+.presence:disabled { cursor: default; }
+.presence-avatar {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #111;
+  background: var(--person, #555); box-shadow: 0 0 0 2px #181818;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.presence:not(:disabled):hover .presence-avatar { transform: scale(1.08); }
+.presence.mine .presence-avatar { box-shadow: 0 0 0 2px #181818, 0 0 0 4px var(--person); }
+.presence.empty .presence-avatar { background: transparent; color: #9ca3af; border: 1.5px dashed #6b7280; box-shadow: none; }
+.presence.empty:not(:disabled):hover .presence-avatar { color: #fff; border-color: #d1d5db; }
+
+/* Library tile: top right corner of the DAW icon; the empty spot only while hovering. */
+.presence-tile { position: absolute; top: 6px; right: 6px; z-index: 2; }
+.presence-tile .presence-avatar { width: 24px; height: 24px; font-size: 12px; }
+.presence-tile.mine .presence-avatar { box-shadow: 0 0 0 2px #181818; }
+.presence-tile.empty { opacity: 0; transition: opacity 0.15s; }
+.library-item:hover .presence-tile.empty, .presence-tile.empty:focus-visible { opacity: 1; }
+.presence-tile.empty .presence-avatar { background: #262626; border: 1.5px dashed #a3a3a3; color: #e5e5e5; }
+
+/* List row: right after the name. */
+.presence-row { margin-left: 8px; vertical-align: middle; }
+.presence-row .presence-avatar { width: 18px; height: 18px; font-size: 10px; }
+.presence-row.empty { opacity: 0; }
+.list-row:hover .presence-row.empty { opacity: 1; }
+
+/* Project header: next to the name, with a few words. */
+.presence-header { margin-left: 12px; font-size: 13px; color: #9ca3af; }
+.presence-header .presence-avatar { width: 24px; height: 24px; font-size: 12px; }
+.presence-header.other .presence-text, .presence-header.mine .presence-text { color: #e5e7eb; }
+.presence-header.empty:not(:disabled):hover .presence-text { color: #fff; }
+
+.presence-avatar.small { width: 18px; height: 18px; font-size: 10px; box-shadow: none; }
 
 /* Save card: "Keep working" checkbox, and a note when someone else is on it. */
 .unsaved-working { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: #b5b5b5; cursor: pointer; user-select: none; }
 .unsaved-working input { accent-color: #4ade80; width: 14px; height: 14px; margin: 0; cursor: pointer; }
-.unsaved-working-other { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; color: #fbbf24; }
-
-.working-toggle.mine { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); background-color: rgba(74, 222, 128, 0.08); }
-.working-toggle.other { color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); background-color: rgba(251, 191, 36, 0.08); }
-.working-toggle:disabled { cursor: default; opacity: 1; }
+.unsaved-working-other { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; color: #e5e7eb; }
 .unsaved-working-take { background: none; border: 0; padding: 0; font: inherit; color: #fde68a; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .unsaved-working-take:hover { color: #fff; }

@@ -261,6 +261,7 @@ export const Library: React.FC = () => {
   const itemContext: LibraryItemContext = {
     folders, projects, audioItems,
     working: workingFlags,
+    onToggleWorking: (name) => { void toggleProjectWorking(name, workingFlags[name] ?? null); },
     tagColors: tags.tagColors,
     sharedFolders: sharing.folders,
     selectionKeys: selection.selection.keys,

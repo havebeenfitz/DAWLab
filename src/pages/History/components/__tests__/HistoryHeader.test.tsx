@@ -184,24 +184,31 @@ describe('HistoryHeader', () => {
     const flag = (claim: { name: string; since: string; mine: boolean } | null, canSet = true) =>
       ({ working: { canSet, claim }, busy: false, onToggle: vi.fn() });
 
-    it('is a checkbox next to Open in', () => {
+    it('an empty spot next to the name says you are', () => {
       const workingFlag = flag(null);
       renderHeader({ access: collaborator, workingFlag });
-      const box = screen.getByRole('checkbox', { name: 'I’m working' });
-      expect(box.nextElementSibling).toBe(screen.getByRole('button', { name: /Open in/ }));
-      expect(box).toHaveAttribute('aria-checked', 'false');
-      fireEvent.click(box);
+      const spot = screen.getByRole('checkbox', { name: 'I’m working on it' });
+      expect(spot).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByRole('heading', { level: 2 })).toContainElement(spot);
+      fireEvent.click(spot);
       expect(workingFlag.onToggle).toHaveBeenCalled();
     });
 
-    it("says when it's you, and names someone else", () => {
+    it("shows your avatar, or someone else's with their name", () => {
       renderHeader({ access: collaborator, workingFlag: flag({ name: 'Max', since: new Date().toISOString(), mine: true }) });
-      expect(screen.getByRole('checkbox', { name: 'I’m working' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('checkbox', { name: 'You’re working on it' })).toHaveTextContent('MYou’re working');
+    });
+
+    it('Open in waits while someone else works on it', () => {
+      renderHeader({ access: collaborator, workingFlag: flag({ name: 'Lena', since: new Date().toISOString(), mine: false }) });
+      const open = screen.getByRole('button', { name: /Open in/ });
+      expect(open).toBeDisabled();
+      expect(open).toHaveAttribute('title', 'Lena is working on it. Take it over first');
     });
 
     it('a listener sees it but cannot change it', () => {
       renderHeader({ access: listener, workingFlag: flag({ name: 'Lena', since: new Date().toISOString(), mine: false }, false) });
-      expect(screen.getByRole('checkbox', { name: 'Lena is working' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'Lena is working on it' })).toBeDisabled();
     });
 
     it('is hidden in settings', () => {

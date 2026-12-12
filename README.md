@@ -96,7 +96,7 @@ If access to a folder is closed (you were removed, or the owner stopped sharing)
 
 ### I'm working on it
 
-In a shared project, tick **I'm working** next to **Open in** so everyone in the folder sees it, on the project and on its tile in the Library. In the Library, right-click a project for the same thing. When you save, **Keep working** is ticked and your flag stays. Untick it when you're done: that save clears your flag once it's uploaded. While someone else works on a project, it shows their name and Save waits: **Take over to save** (or a click on their name) asks first, then it's yours. Setting or clearing a flag is one small request, and the others hear it over the connection DAWLab already keeps open, so nothing is polled.
+Who works on a shared project shows as their avatar: next to the project's name and in the corner of its tile in the Library. **Open in Logic** sets yours by itself (with Undo). Without it, click the dashed **+** next to the name, or on a tile while hovering. When you save, **Keep working** is ticked and your avatar stays; untick it when you're done, and that save lets go once it's uploaded. Click your avatar to let go any time. While someone else works on a project, Open in and Save wait: click their avatar, or **Take over to save**, and it asks first. Setting or clearing it is one small request, and the others hear it over the connection DAWLab already keeps open, so nothing is polled.
 
 ## Parallel versions
 

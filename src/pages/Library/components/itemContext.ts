@@ -12,6 +12,8 @@ export interface LibraryItemContext {
   tagColors: Record<string, string>;
   /** "I'm working on it" flags of shared projects, by project name. */
   working: Record<string, ProjectWorking>;
+  /** Your flag on a project on or off, or taking it over (asks first). */
+  onToggleWorking: (projectName: string) => void;
   /** Folders shared with others, keyed by folder id. */
   sharedFolders: Record<string, unknown>;
   selectionKeys: Set<string>;

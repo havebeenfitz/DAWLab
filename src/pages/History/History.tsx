@@ -18,6 +18,7 @@ import { PathSelectionModal } from "@/components/PathSelectionModal";
 import { MergeModal } from "@/components/MergeModal/MergeModal";
 import { ProjectSettings } from "@/components/ProjectSettings/ProjectSettings";
 import { useOptionalSharing } from "@/components/Sharing";
+import { hub } from "@/components/Sharing/hub";
 import { useProjectAccess } from "@/hooks/useProjectAccess";
 import { useSharedProjectSync } from "@/hooks/useSharedProjectSync";
 import { DismissDialog } from "./components/ParallelVersionBanner";
@@ -83,15 +84,18 @@ function findVersionNumber(projectLog: ProjectLog | null, branchName: string, co
   return index !== -1 ? index + 1 : null;
 }
 
-async function openInDaw(projectPath: string) {
+/** Opens the project in its DAW; true when it opened. */
+async function openInDaw(projectPath: string): Promise<boolean> {
   try {
     const result = await window.ipcRenderer.invoke("open-project", projectPath);
     if (!result.success) {
       notify.error("Couldn't open the project", result.error);
     }
+    return !!result.success;
   } catch (error) {
     console.error("Error opening project:", error);
     notify.error("Couldn't open the project", "Check that the project folder still exists, or set its location in Project settings.");
+    return false;
   }
 }
 
@@ -278,7 +282,18 @@ export const History: React.FC = () => {
       pathPrompt.requestPath({ type: "checkout" });
       return;
     }
-    await openInDaw(projectPath);
+    if (await openInDaw(projectPath)) claimOnOpen();
+  };
+
+  /** Opening a shared project in its DAW says you're working on it, with Undo. Someone else's flag stays theirs. */
+  const claimOnOpen = () => {
+    const w = flag.working;
+    if (!passedProject || !w?.canSet || w.claim) return;
+    hub.setWorking(passedProject, true).then(() => {
+      notify.withActions("Everyone sees you’re working on it", "Untick Keep working when you save, or click your avatar, to let go.", [
+        { label: "Undo", run: () => { void hub.setWorking(passedProject, false); } },
+      ]);
+    }).catch((err) => console.warn("[History] Could not set the working flag:", err));
   };
 
   /** Saves the chosen location, then continues whatever was waiting on it. */
