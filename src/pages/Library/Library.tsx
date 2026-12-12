@@ -55,7 +55,7 @@ import { WarningModal } from '@/components/WarningModal/WarningModal';
 import { useDeleteFromServer } from './hooks/useDeleteFromServer';
 import { useRenameProject } from './hooks/useRenameProject';
 import { InputModal } from '@/components/InputModal';
-import { useWorkingFlags } from '@/hooks/useWorking';
+import { toggleProjectWorking, useWorkingFlags } from '@/hooks/useWorking';
 
 const VIEW_MODE_KEY = 'dawlab-library-view-mode';
 
@@ -224,6 +224,12 @@ export const Library: React.FC = () => {
           return { removeCount: local.length, removeFromLibrary: () => { void removal.request(finalPlan); } };
         })(),
         deleteFromServer: (() => { const run = deleteFromServer(project); return run && (() => { void run(); }); })(),
+        working: (() => {
+          const w = project && workingFlags[project.name];
+          if (!project || !w?.canSet) return undefined;
+          const other = w.claim && !w.claim.mine ? w.claim.name : undefined;
+          return { mine: !!w.claim?.mine, takeFrom: other, toggle: () => { void toggleProjectWorking(project.name, w); } };
+        })(),
       });
     }
     if (contextMenu.type === 'audio') {

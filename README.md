@@ -96,7 +96,7 @@ If access to a folder is closed (you were removed, or the owner stopped sharing)
 
 ### I'm working on it
 
-In a shared project, tick **I'm working** next to **Open in** so everyone in the folder sees it, on the project and on its tile in the Library. When you save, **Keep working** is ticked and your flag stays. Untick it when you're done: that save clears your flag once it's uploaded. While someone else works on a project, it shows their name and Save waits: **Take over to save** (or a click on their name) asks first, then it's yours. Setting or clearing a flag is one small request, and the others hear it over the connection DAWLab already keeps open, so nothing is polled.
+In a shared project, tick **I'm working** next to **Open in** so everyone in the folder sees it, on the project and on its tile in the Library. In the Library, right-click a project for the same thing. When you save, **Keep working** is ticked and your flag stays. Untick it when you're done: that save clears your flag once it's uploaded. While someone else works on a project, it shows their name and Save waits: **Take over to save** (or a click on their name) asks first, then it's yours. Setting or clearing a flag is one small request, and the others hear it over the connection DAWLab already keeps open, so nothing is polled.
 
 ## Parallel versions
 

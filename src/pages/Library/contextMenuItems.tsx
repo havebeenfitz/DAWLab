@@ -2,7 +2,7 @@
  * Builders for the Library's right-click menus. Each item closes the menu as
  * part of its action, in the same order as before (close first or last).
  */
-import { FolderPlus, FileMusic, Play, Square, AudioLines, Pencil, Trash2, Tag, Users, Share2, ExternalLink, ArchiveX, RefreshCw } from 'lucide-react';
+import { FolderPlus, FileMusic, Play, Square, AudioLines, Pencil, Trash2, Tag, Users, Share2, ExternalLink, ArchiveX, RefreshCw, PenLine } from 'lucide-react';
 import { createFolderMenuItems } from '@/components/ContextMenu';
 import type { ContextMenuItem } from '@/components/ContextMenu';
 
@@ -64,6 +64,8 @@ interface ProjectMenuActions {
   removeFromLibrary?: () => void;
   /** Folder owner or admin only: deletes the shared project from the server for everyone. */
   deleteFromServer?: () => void;
+  /** Shared projects you may edit: "I'm working" on or off, or taking it over from `takeFrom`. */
+  working?: { mine: boolean; takeFrom?: string; toggle: () => void };
 }
 
 export function buildProjectMenuItems(a: ProjectMenuActions): ContextMenuItem[] {
@@ -73,6 +75,11 @@ export function buildProjectMenuItems(a: ProjectMenuActions): ContextMenuItem[] 
       icon: <ExternalLink size={14} />,
       onClick: () => { a.close(); a.open(); },
     },
+    ...(a.working ? [{
+      label: a.working.mine ? 'Stop Working' : a.working.takeFrom ? `Take Over from ${a.working.takeFrom}…` : 'I’m Working on It',
+      icon: <PenLine size={14} />,
+      onClick: () => { a.close(); a.working!.toggle(); },
+    }] : []),
     {
       label: 'Share…',
       icon: <Share2 size={14} />,
