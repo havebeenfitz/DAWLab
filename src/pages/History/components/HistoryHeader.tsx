@@ -31,9 +31,9 @@ interface Props {
 }
 
 /**
- * Top bar of a project: where you are and how it's shared on the left (sync
- * state, Pull and the "I'm working on it" flag live in that line), and only
- * Alternatives, Open in, Share and Settings as buttons. Saving and Discard are
+ * Top bar of a project: where you are and how it's shared on the left (the
+ * sync state is also Pull), then Alternatives, I'm working, Open in, Share
+ * and Settings. Saving and Discard are
  * on the Unsaved changes card of the rail.
  */
 export function HistoryHeader(p: Props) {
@@ -84,12 +84,6 @@ export function HistoryHeader(p: Props) {
               ) : (
                 <span>{syncing ? 'syncing…' : `synced ${relativeTime(p.syncStatus?.lastSync ?? shared.lastSync)}`}</span>
               )}
-              {p.workingFlag && !p.showSettings && (
-                <>
-                  <span aria-hidden>·</span>
-                  <WorkingToggle working={p.workingFlag.working} busy={p.workingFlag.busy} onToggle={p.workingFlag.onToggle} />
-                </>
-              )}
             </span>
           )}
         </div>
@@ -119,6 +113,9 @@ export function HistoryHeader(p: Props) {
       {/* Actions */}
       <div className="history-header-actions">
         {sync?.pulling && sync.transfer && <TransferBar transfer={sync.transfer} compact />}
+        {p.workingFlag && !p.showSettings && (
+          <WorkingToggle working={p.workingFlag.working} busy={p.workingFlag.busy} onToggle={p.workingFlag.onToggle} />
+        )}
         {!p.showSettings && !p.access.isListener && (
           <button type="button" className="btn-pill group px-5" onClick={p.onOpenInDaw} title={`Open in ${daw.name}`}>
             <span className="text-gray-400 group-hover:text-white pill-label">Open in</span>

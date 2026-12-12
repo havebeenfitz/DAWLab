@@ -14,10 +14,8 @@
 .unsaved-working input { accent-color: #4ade80; width: 14px; height: 14px; margin: 0; cursor: pointer; }
 .unsaved-working-other { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; color: #fbbf24; }
 
-.working-inline { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
-.working-inline:hover { color: #fff; }
-.working-inline.mine { color: #4ade80; }
-.working-inline.other { color: #fbbf24; }
-.working-inline:disabled { cursor: default; }
+.working-toggle.mine { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); background-color: rgba(74, 222, 128, 0.08); }
+.working-toggle.other { color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); background-color: rgba(251, 191, 36, 0.08); }
+.working-toggle:disabled { cursor: default; opacity: 1; }
 .unsaved-working-take { background: none; border: 0; padding: 0; font: inherit; color: #fde68a; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .unsaved-working-take:hover { color: #fff; }

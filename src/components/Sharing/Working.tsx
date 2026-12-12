@@ -36,15 +36,15 @@ interface ToggleProps {
 }
 
 /**
- * "I'm working on it" in the project's status line: a small checkbox, green
- * when it's you, amber with their name when it's someone else (clicking
- * offers to take over). Listeners only see it.
+ * "I'm working" next to Open in: a checkbox button, green when it's you,
+ * amber with their name when it's someone else (clicking offers to take
+ * over). Listeners only see it.
  */
 export function WorkingToggle({ working, busy, onToggle }: ToggleProps) {
   const c = working.claim;
   const other = !!c && !c.mine;
   if (!working.canSet && !c) return null;
-  const text = !c ? 'I’m working' : c.mine ? 'You’re working' : `${c.name} is working`;
+  const text = !c || c.mine ? 'I’m working' : `${c.name} is working`;
   const title = !c
     ? 'Let everyone in the folder know you’re working on this project'
     : c.mine
@@ -53,7 +53,7 @@ export function WorkingToggle({ working, busy, onToggle }: ToggleProps) {
   return (
     <button
       type="button"
-      className={`working-inline${c?.mine ? ' mine' : ''}${other ? ' other' : ''}`}
+      className={`btn-pill group px-4 working-toggle${c?.mine ? ' mine' : ''}${other ? ' other' : ''}`}
       onClick={onToggle}
       disabled={busy || !working.canSet}
       role="checkbox"
@@ -61,8 +61,8 @@ export function WorkingToggle({ working, busy, onToggle }: ToggleProps) {
       aria-label={text}
       title={title}
     >
-      {other ? <span className="working-dot" aria-hidden /> : c?.mine ? <CheckSquare size={12} aria-hidden /> : <Square size={12} aria-hidden />}
-      {text}
+      {other ? <span className="working-dot" aria-hidden /> : c?.mine ? <CheckSquare size={16} aria-hidden /> : <Square size={16} aria-hidden className="text-gray-400 group-hover:text-white" />}
+      <span>{text}</span>
     </button>
   );
 }

@@ -6,7 +6,7 @@ const calls = (page: Page, name: "workingCalls" | "commitCalls") =>
 test.describe("I'm working on it", () => {
   test("a checkbox in the project header: on, then off", async ({ page }) => {
     await page.goto("/?view=working");
-    const box = page.getByRole("checkbox", { name: /^(I’m|You’re) working$/ });
+    const box = page.getByRole("checkbox", { name: "I’m working" });
     await expect(box).toHaveAttribute("aria-checked", "false");
     await box.click();
     await expect(box).toHaveAttribute("aria-checked", "true");
@@ -53,7 +53,7 @@ test.describe("I'm working on it", () => {
 
     await page.getByRole("button", { name: "Take over to save" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Take over" }).click();
-    await expect(page.getByRole("checkbox", { name: /^(I’m|You’re) working$/ })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("checkbox", { name: "I’m working" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     expect(await calls(page, "workingCalls")).toEqual([["Ghost Trail", true]]);
   });

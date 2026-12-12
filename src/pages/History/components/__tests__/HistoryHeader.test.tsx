@@ -184,19 +184,19 @@ describe('HistoryHeader', () => {
     const flag = (claim: { name: string; since: string; mine: boolean } | null, canSet = true) =>
       ({ working: { canSet, claim }, busy: false, onToggle: vi.fn() });
 
-    it('is a checkbox in the shared line', () => {
+    it('is a checkbox next to Open in', () => {
       const workingFlag = flag(null);
       renderHeader({ access: collaborator, workingFlag });
       const box = screen.getByRole('checkbox', { name: 'I’m working' });
+      expect(box.nextElementSibling).toBe(screen.getByRole('button', { name: /Open in/ }));
       expect(box).toHaveAttribute('aria-checked', 'false');
       fireEvent.click(box);
       expect(workingFlag.onToggle).toHaveBeenCalled();
-      expect(screen.getByText(/Shared in/).closest('.header-status')).toContainElement(box);
     });
 
     it("says when it's you, and names someone else", () => {
       renderHeader({ access: collaborator, workingFlag: flag({ name: 'Max', since: new Date().toISOString(), mine: true }) });
-      expect(screen.getByRole('checkbox', { name: 'You’re working' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('checkbox', { name: 'I’m working' })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('a listener sees it but cannot change it', () => {
