@@ -60,10 +60,10 @@ export interface CommitGraphProps {
   unsavedBaseMessage?: string | null;
   /**
    * Shared projects: the "I'm working on it" flag at save time. When it's
-   * yours, a checkbox (checked by default) clears it with the save; when it's
+   * yours, "Keep working" (checked by default) keeps it; unchecked, the save clears it. When it's
    * someone else's, Save waits until you take it over.
    */
-  workingOnSave?: { mine: true; release: boolean; setRelease: (release: boolean) => void } | { mine: false; name: string; since: string; takeOver?: () => void };
+  workingOnSave?: { mine: true; keep: boolean; setKeep: (keep: boolean) => void } | { mine: false; name: string; since: string; takeOver?: () => void };
   /** Opens the Discard dialog. */
   onDiscard?: () => void;
   selectedCommitId?: string | null;
@@ -546,14 +546,14 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
                     )}
                   </div>
                   {workingOnSave?.mine && (
-                    <label className="unsaved-working" title="Unchecked: everyone still sees you're working on it after this save">
+                    <label className="unsaved-working" title="Unchecked: this save also tells everyone you're done working on it">
                       <input
                         type="checkbox"
-                        checked={workingOnSave.release}
-                        onChange={(e) => workingOnSave.setRelease(e.target.checked)}
+                        checked={workingOnSave.keep}
+                        onChange={(e) => workingOnSave.setKeep(e.target.checked)}
                         disabled={isCommitting}
                       />
-                      Done working
+                      Keep working
                     </label>
                   )}
                   {workingOnSave && !workingOnSave.mine && (

@@ -17,23 +17,23 @@ test.describe("I'm working on it", () => {
     expect(await calls(page, "workingCalls")).toEqual([["Ghost Trail", true], ["Ghost Trail", false]]);
   });
 
-  test("saving clears it by default, and keeps it when unchecked", async ({ page }) => {
+  test("saving keeps it by default, and clears it when Keep working is unchecked", async ({ page }) => {
     await page.goto("/?view=working&claim=mine");
-    const done = page.getByRole("checkbox", { name: "Done working" });
-    await expect(done).toBeChecked();
+    const keep = page.getByRole("checkbox", { name: "Keep working" });
+    await expect(keep).toBeChecked();
     await page.getByLabel("Version message").fill("bridge");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("saved")).toHaveText("bridge");
 
-    await done.uncheck();
+    await keep.uncheck();
     await page.getByLabel("Version message").fill("outro");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("saved")).toHaveText("outro");
     // The checkbox is back on for the next save.
-    await expect(done).toBeChecked();
+    await expect(keep).toBeChecked();
 
     const commits = await calls(page, "commitCalls");
-    expect(commits.map((c) => [c[1], c[4]])).toEqual([["bridge", { releaseWorking: true }], ["outro", { releaseWorking: false }]]);
+    expect(commits.map((c) => [c[1], c[4]])).toEqual([["bridge", { releaseWorking: false }], ["outro", { releaseWorking: true }]]);
   });
 
   test("someone else's flag: their name everywhere, Save waits, and taking over asks first", async ({ page }) => {

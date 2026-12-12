@@ -163,14 +163,14 @@ export const History: React.FC = () => {
   const compare = useCompareSession(player, activeCommit, tags.branchCommits);
   const upload = usePreviewUpload(activeCommit, passedProject, log.refreshProjectLog);
   const storage = useStorageWarning();
-  // "I'm working on it": shared projects only. Saving clears yours unless unchecked on the Save card.
+  // "I'm working on it": shared projects only. Saving keeps yours unless "Keep working" is unchecked.
   const flag = useProjectWorking(access.folder ? passedProject : null);
-  const [releaseOnSave, setReleaseOnSave] = useState(true);
+  const [keepWorking, setKeepWorking] = useState(true);
   const flagClaim = flag.working?.claim ?? null;
   const commits = useCommitActions({
     passedProject, projectLog, projectPath, selectedBranch, username, hasUnsavedChanges,
     loadProjectLog, requestPath: pathPrompt.requestPath, storage,
-    releaseWorking: releaseOnSave && !!flagClaim?.mine, onCommitted: () => setReleaseOnSave(true),
+    releaseWorking: !keepWorking && !!flagClaim?.mine, onCommitted: () => setKeepWorking(true),
   });
   const branches = useBranchActions({
     passedProject, projectId, projectLog, projectPath, username, loadProjectLog,
@@ -476,7 +476,7 @@ export const History: React.FC = () => {
                 onSelectUnsaved={() => setFocusedCommitId(UNSAVED_ID)}
                 unsavedBaseMessage={baseMessage}
                 workingOnSave={!flagClaim ? undefined : flagClaim.mine
-                  ? { mine: true, release: releaseOnSave, setRelease: setReleaseOnSave }
+                  ? { mine: true, keep: keepWorking, setKeep: setKeepWorking }
                   : { mine: false, name: flagClaim.name, since: flagClaim.since, takeOver: flag.working?.canSet ? () => { void flag.toggle(); } : undefined }}
                 lastCheckoutTimestamp={projectLog.lastCheckout?.timestamp}
                 hasUnsavedChanges={hasUnsavedChanges}

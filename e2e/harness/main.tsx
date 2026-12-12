@@ -161,7 +161,7 @@ const listeners = new Map<string, Array<(event: unknown, payload: unknown) => vo
 function Working() {
   const flag = useProjectWorking("Ghost Trail");
   const flags = useWorkingFlags();
-  const [release, setRelease] = useState(true);
+  const [keep, setKeep] = useState(true);
   const [message, setMessage] = useState("");
   const claim = flag.working?.claim ?? null;
   const folder = sharedFolder();
@@ -194,12 +194,12 @@ function Working() {
             unsavedSummary={["Guitar: new region", "Vocals: volume changed"]}
             readOnly={!canSet}
             onSaveCommit={async (m) => {
-              await window.ipcRenderer.invoke("commit-project", "Ghost Trail", m, "main", "Max", { releaseWorking: release && !!claim?.mine });
+              await window.ipcRenderer.invoke("commit-project", "Ghost Trail", m, "main", "Max", { releaseWorking: !keep && !!claim?.mine });
               setMessage(m);
-              setRelease(true);
+              setKeep(true);
             }}
             workingOnSave={!claim ? undefined : claim.mine
-              ? { mine: true, release, setRelease }
+              ? { mine: true, keep, setKeep }
               : { mine: false, name: claim.name, since: claim.since, takeOver: () => { void flag.toggle(); } }}
           />
         </div>

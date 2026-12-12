@@ -655,7 +655,7 @@ ipcMain.handle(
     const result = await commitProject(projectName, message, branch_name, author);
     // Shared folders upload new versions on their own; failures surface as sync status, never as a failed save.
     const uploaded = requestProjectSync(projectName).catch(() => undefined);
-    // "Done working" on the Save card: cleared after the upload, so others get the version and the news together.
+    // "Keep working" unchecked on the Save card: cleared after the upload, so others get the version and the news together.
     if (opts?.releaseWorking === true) {
       void uploaded
         .then(() => setProjectWorking(projectName, false))
