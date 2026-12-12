@@ -16,7 +16,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HistoryHeader } from "../../src/pages/History/components/HistoryHeader";
 import { CommitGraph } from "../../src/components/CommitGraph";
 import { ConfirmHost } from "../../src/components/DawGuard/ConfirmHost";
-import { WorkingBadge } from "../../src/components/Sharing/Working";
+import { ProjectTile } from "../../src/pages/Library/components/GridItems";
 import { useProjectWorking, useWorkingFlags } from "../../src/hooks/useWorking";
 import type { ProjectWorking } from "../../src/components/Sharing/hub";
 
@@ -157,6 +157,14 @@ const listeners = new Map<string, Array<(event: unknown, payload: unknown) => vo
 
 (window as unknown as { commitCalls: unknown[][] }).commitCalls = [];
 
+const noop = () => {};
+/** What a Library tile needs that these tests don't use. */
+const tileCtx = {
+  tagColors: {}, selectionKeys: new Set<string>(), playingId: null, loadingId: null, activeId: null, getAudioElement: () => null,
+  isBeingDragged: () => false, onDragStart: noop, onDragEnterItem: noop, onDropOnItem: noop, onDragEnd: noop,
+  onItemSelect: noop, onOpenProject: noop, onProjectContextMenu: noop, onTogglePreview: noop,
+};
+
 /** A shared project's header and Save card with the "I'm working on it" flag, and Library tiles with it. */
 function Working() {
   const flag = useProjectWorking("Ghost Trail");
@@ -203,13 +211,13 @@ function Working() {
               : { mine: false, name: claim.name, since: claim.since, takeOver: () => { void flag.toggle(); } }}
           />
         </div>
-        <div className="items-container grid" style={{ display: "flex", gap: 16, alignItems: "flex-start" }} aria-label="Library">
-          {Object.entries(flags).map(([name, w]) => (
-            <div key={name} className="library-item project" style={{ width: 150 }} data-testid={`tile-${name}`}>
-              <div className="item-icon-wrapper project-wrapper"><div className="generic-icon" /></div>
-              <span className="item-label">{name}</span>
-              <span className="item-sublabel">Logic Pro</span>
-              <WorkingBadge claim={w.claim} />
+        <div className="items-container grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 170px)", gap: 16, alignItems: "start" }} aria-label="Library">
+          {Object.keys(flags).map((name) => (
+            <div key={name} data-testid={`tile-${name}`}>
+              <ProjectTile
+                ctx={{ ...tileCtx, working: flags } as any}
+                item={{ id: name, name, daw: "Logic Pro", created_at: "20261211184500", tags: [], hasPreview: true } as any}
+              />
             </div>
           ))}
         </div>
