@@ -15,6 +15,8 @@ export const keys = {
   members: (s: string) => `spaces/${s}/members.json`,
   invites: (s: string) => `spaces/${s}/invites.json`,
   spaceProjects: (s: string) => `spaces/${s}/projects.json`,
+  /** Who works on which project (WorkingState). */
+  working: (s: string) => `spaces/${s}/working.json`,
   /** codeHash -> where the invite lives, so a join finds its space without scanning. */
   inviteIndex: (codeHash: string) => `invites/${codeHash}.json`,
 }

@@ -130,8 +130,8 @@ export function createSpaceRoutes(opts: SpaceOptions) {
   // ---------------------------------------------------------- /api/space
 
   async function getSpace(c: Caller, res: Res) {
-    const [members, projects] = await Promise.all([store.members(c.space.id), store.listProjects(c.space.id)])
-    const out: SpaceResponse = { space: toSpaceInfo(c.space), me: toMe(c.member), members: members.map(toMember), projects }
+    const [members, projects, working] = await Promise.all([store.members(c.space.id), store.listProjects(c.space.id), store.working(c.space.id)])
+    const out: SpaceResponse = { space: toSpaceInfo(c.space), me: toMe(c.member), members: members.map(toMember), projects, working }
     send(res, 200, out)
   }
 
@@ -184,6 +184,22 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     }
   }
 
+  /**
+   * PUT: the caller works on the project now (taking it over from anyone
+   * else). DELETE: they stopped; someone else's claim stays. Both answer
+   * `{ working }`, and a real change goes to the others as one event that
+   * carries it, so their apps fetch nothing.
+   */
+  async function routeWorking(c: Caller, projectId: string, req: Req, res: Res) {
+    if (req.method !== 'PUT' && req.method !== 'DELETE') throw HIDDEN
+    if (!(await store.projects(c.space.id)).some((p) => p.id === projectId)) throw HIDDEN
+    requireWriter(c)
+    const claim = req.method === 'PUT' ? { by: c.member.id, name: c.member.name, since: nowIso() } : null
+    const { state, changed } = await store.setWorking(c.space.id, projectId, claim, c.member.id)
+    send(res, 200, { working: state })
+    if (changed) events.publish(c.space.id, { kind: 'working', projectId, by: c.member.id, working: state.claims[projectId] ?? null, rev: state.rev })
+  }
+
   async function routeProjects(c: Caller, rest: string[], req: Req, res: Res) {
     if (rest.length === 0) {
       if (req.method === 'POST') return addProject(c, req, res)
@@ -191,10 +207,12 @@ export function createSpaceRoutes(opts: SpaceOptions) {
     }
     const projectId = rest[0]
     if (!isId(projectId)) throw HIDDEN
+    if (rest.length === 2 && rest[1] === 'working') return routeWorking(c, projectId, req, res)
     if (rest.length === 1 && req.method === 'DELETE') {
       if (!(await store.projects(c.space.id)).some((p) => p.id === projectId)) throw HIDDEN
       requireManager(c)
       await store.removeProject(c.space.id, projectId)
+      await store.setWorking(c.space.id, projectId, null)
       // Deleted for good: its versions and files go too, so the space comes back.
       await storage.deletePrefix(keys.project(projectId))
       return send(res, 204)

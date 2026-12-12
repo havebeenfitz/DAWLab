@@ -264,12 +264,51 @@ export interface SpaceProject {
   updatedAt?: string
 }
 
+/** Someone said they are working on a project. One person at a time; anyone who may edit can take it over. */
+export interface WorkingClaim {
+  /** Member id. */
+  by: string
+  /** Their name when they set it, for apps that don't know the member yet. */
+  name: string
+  since: string
+}
+
+/**
+ * Who works on which project of a folder. `rev` goes up with every change, so
+ * an app keeps the newest of what it hears (an event, a response, a full GET).
+ */
+export interface WorkingState {
+  rev: number
+  /** Hub project id -> claim. */
+  claims: Record<string, WorkingClaim>
+}
+
 /** GET /api/space */
 export interface SpaceResponse {
   space: SpaceInfo
   me: SpaceMe
   members: SpaceMember[]
   projects: SpaceProject[]
+  /** Missing from hubs older than 1.12, which don't know about working flags. */
+  working?: WorkingState
+}
+
+/** Parses a working state from the hub; null when it isn't one. */
+export function cleanWorkingState(value: unknown): WorkingState | null {
+  const v = value as WorkingState | null
+  if (!v || typeof v !== 'object' || !Number.isSafeInteger(v.rev) || v.rev < 0 || !v.claims || typeof v.claims !== 'object') return null
+  const claims: Record<string, WorkingClaim> = {}
+  for (const [projectId, c] of Object.entries(v.claims)) {
+    const claim = cleanWorkingClaim(c)
+    if (claim) claims[projectId] = claim
+  }
+  return { rev: v.rev, claims }
+}
+
+export function cleanWorkingClaim(value: unknown): WorkingClaim | null {
+  const c = value as WorkingClaim | null
+  if (!c || typeof c !== 'object' || typeof c.by !== 'string' || typeof c.since !== 'string') return null
+  return { by: c.by, name: typeof c.name === 'string' ? c.name : '', since: c.since }
 }
 
 /**
@@ -279,11 +318,20 @@ export interface SpaceResponse {
  * folder was deleted). Comment lines are heartbeats.
  */
 export interface HubEvent {
-  /** versions: new versions of a project; projects: added, renamed or deleted; space: folder name or members. */
-  kind: 'versions' | 'projects' | 'space'
+  /**
+   * versions: new versions of a project; projects: added, renamed or deleted;
+   * space: folder name or members; working: someone set or cleared their
+   * working flag on `projectId`. A working event carries the change itself
+   * (`working`, `rev`), so nobody fetches anything for it.
+   */
+  kind: 'versions' | 'projects' | 'space' | 'working'
   projectId?: string
   /** Member who made the change; their own streams don't get it. */
   by?: string
+  /** kind working: the project's claim now, null when nobody works on it. */
+  working?: WorkingClaim | null
+  /** kind working: the folder's working rev after this change. */
+  rev?: number
 }
 
 /** POST /api/spaces (201) */

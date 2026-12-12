@@ -19,7 +19,6 @@ function renderHeader(overrides: Partial<Parameters<typeof HistoryHeader>[0]> = 
     alternativesMenu: null,
     onBack: vi.fn(),
     onToggleAlternatives: vi.fn(),
-    onSave: vi.fn(),
     onOpenInDaw: vi.fn(),
     onShare: vi.fn(),
     onToggleSettings: vi.fn(),
@@ -28,6 +27,8 @@ function renderHeader(overrides: Partial<Parameters<typeof HistoryHeader>[0]> = 
   render(<HistoryHeader {...props} />);
   return props;
 }
+
+const statusLine = () => screen.getByText(/Shared in|Listening in/).closest('.header-status') as HTMLElement;
 
 describe('HistoryHeader', () => {
   it('shows the project and alternative', () => {
@@ -50,14 +51,22 @@ describe('HistoryHeader', () => {
   it('settings button reads "Back to versions" while settings are open', () => {
     renderHeader({ showSettings: true });
     expect(screen.getByRole('button', { name: 'Back to versions' })).toHaveAttribute('aria-pressed', 'true');
-    // Settings view hides the version actions and alternatives.
-    expect(screen.queryByRole('button', { name: 'Save version' })).not.toBeInTheDocument();
+    // Settings view hides Open in and alternatives.
+    expect(screen.queryByRole('button', { name: /Open in/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Alternatives/ })).not.toBeInTheDocument();
   });
 
-  it('says "Save version" and "Open in" with the DAW logo', () => {
+  it('keeps saving and discarding on the rail: only Alternatives, Open in, Share and Settings are buttons', () => {
     renderHeader();
-    expect(screen.getByRole('button', { name: 'Save version' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save version' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      'Back to Library', 'Alternatives⌘K', 'Open in', 'Share', 'Project settings',
+    ]);
+  });
+
+  it('says "Open in" with the DAW logo', () => {
+    renderHeader();
     const open = screen.getByRole('button', { name: 'Open in Logic Pro' });
     expect(open).toHaveAttribute('title', 'Open in Logic Pro');
     expect(screen.getByRole('img', { name: 'Logic Pro' })).toBeInTheDocument();
@@ -77,13 +86,11 @@ describe('HistoryHeader', () => {
     const p = renderHeader();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Library' }));
     fireEvent.click(screen.getByRole('button', { name: /Alternatives/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save version' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open in Logic Pro' }));
     fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
     expect(p.onBack).toHaveBeenCalledTimes(1);
     expect(p.onToggleAlternatives).toHaveBeenCalledTimes(1);
-    expect(p.onSave).toHaveBeenCalledTimes(1);
     expect(p.onOpenInDaw).toHaveBeenCalledTimes(1);
     expect(p.onShare).toHaveBeenCalledTimes(1);
     expect(p.onToggleSettings).toHaveBeenCalledTimes(1);
@@ -112,18 +119,18 @@ describe('HistoryHeader', () => {
 
   it('shows where a shared project lives and when it synced, and says Sharing', () => {
     renderHeader({ access: collaborator });
-    expect(screen.getByText(/Shared in “Album”/)).toHaveTextContent('Shared in “Album” · synced 5 min ago');
+    expect(statusLine()).toHaveTextContent(/^Shared in “Album”·synced 5 min ago$/);
     expect(screen.getByRole('button', { name: 'Sharing' })).toBeInTheDocument();
   });
 
   it('shows the live sync state in the shared line', () => {
     renderHeader({ access: collaborator, syncStatus: { folderId: 'f1', state: 'syncing' } });
-    expect(screen.getByText(/Shared in/)).toHaveTextContent('· syncing…');
+    expect(statusLine()).toHaveTextContent('·syncing…');
   });
 
   it('uses the live sync time when there is one', () => {
     renderHeader({ access: collaborator, syncStatus: { folderId: 'f1', state: 'synced', lastSync: new Date().toISOString() } });
-    expect(screen.getByText(/Shared in/)).toHaveTextContent('synced just now');
+    expect(statusLine()).toHaveTextContent('synced just now');
   });
 
   describe('listener', () => {
@@ -134,7 +141,6 @@ describe('HistoryHeader', () => {
 
     it('hides Save, Open, Alternatives and Settings but keeps Share', () => {
       renderHeader({ access: listener });
-      expect(screen.queryByRole('button', { name: 'Save version' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Open in/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Alternatives/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Project settings' })).not.toBeInTheDocument();
@@ -144,26 +150,28 @@ describe('HistoryHeader', () => {
 
     it('a legacy listener (no folder) also loses the edit actions', () => {
       renderHeader({ access: { folder: null, role: 'listen', isListener: true } });
-      expect(screen.queryByRole('button', { name: 'Save version' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Open in/ })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Share' })).toBeInTheDocument();
       expect(screen.queryByText(/Listening in/)).not.toBeInTheDocument();
     });
   });
 
   describe('Pull for shared projects', () => {
-    it('shows Pull with a badge of new versions from others, and pulls', () => {
+    it('the sync state is the Pull button, with how many new versions others saved', () => {
       const pull = vi.fn();
       renderHeader({ access: collaborator, sync: { incoming: 3, pulling: false, pull } });
-      const button = screen.getByRole('button', { name: /Pull/ });
-      expect(screen.getByLabelText('3 new from others')).toHaveTextContent('3 new');
+      const button = screen.getByRole('button', { name: 'Pull, 3 new' });
+      expect(button).toHaveTextContent('synced 5 min ago3 new');
       fireEvent.click(button);
       expect(pull).toHaveBeenCalled();
     });
 
     it('is disabled while pulling and has no badge then', () => {
       renderHeader({ access: collaborator, sync: { incoming: 3, pulling: true, pull: vi.fn() } });
-      expect(screen.getByRole('button', { name: /Pulling/ })).toBeDisabled();
-      expect(screen.queryByLabelText('3 new from others')).not.toBeInTheDocument();
+      const button = screen.getByRole('button', { name: /Pulling/ });
+      expect(button).toBeDisabled();
+      expect(button).toHaveTextContent('pulling…');
+      expect(button).not.toHaveTextContent('3 new');
     });
 
     it('is not shown for projects that are not shared', () => {
@@ -172,30 +180,33 @@ describe('HistoryHeader', () => {
     });
   });
 
-  describe('Discard changes', () => {
-    it('is shown only when files differ from the last save, and opens the dialog', () => {
-      const open = vi.fn();
-      renderHeader({ discard: { count: 3, open } });
-      const button = screen.getByRole('button', { name: 'Discard changes' });
-      expect(button).toHaveAttribute('title', '3 files changed since the last save. Go back to it');
-      fireEvent.click(button);
-      expect(open).toHaveBeenCalled();
+  describe("I'm working on it", () => {
+    const flag = (claim: { name: string; since: string; mine: boolean } | null, canSet = true) =>
+      ({ working: { canSet, claim }, busy: false, onToggle: vi.fn() });
+
+    it('is a checkbox in the shared line', () => {
+      const workingFlag = flag(null);
+      renderHeader({ access: collaborator, workingFlag });
+      const box = screen.getByRole('checkbox', { name: 'I’m working' });
+      expect(box).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(box);
+      expect(workingFlag.onToggle).toHaveBeenCalled();
+      expect(screen.getByText(/Shared in/).closest('.header-status')).toContainElement(box);
     });
 
-    it('is hidden with nothing to discard', () => {
-      renderHeader({ discard: { count: 0, open: vi.fn() } });
-      expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+    it("says when it's you, and names someone else", () => {
+      renderHeader({ access: collaborator, workingFlag: flag({ name: 'Max', since: new Date().toISOString(), mine: true }) });
+      expect(screen.getByRole('checkbox', { name: 'You’re working' })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('a listener sees it but cannot change it', () => {
+      renderHeader({ access: listener, workingFlag: flag({ name: 'Lena', since: new Date().toISOString(), mine: false }, false) });
+      expect(screen.getByRole('checkbox', { name: 'Lena is working' })).toBeDisabled();
     });
 
     it('is hidden in settings', () => {
-      renderHeader({ showSettings: true, discard: { count: 2, open: vi.fn() } });
-      expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
-    });
-
-    it('is hidden for listeners', () => {
-      renderHeader({ access: listener, discard: { count: 2, open: vi.fn() } });
-      expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+      renderHeader({ access: collaborator, showSettings: true, workingFlag: flag(null) });
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     });
   });
 });
-

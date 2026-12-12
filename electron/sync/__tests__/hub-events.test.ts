@@ -83,6 +83,28 @@ describe('hub events', () => {
     expect(changes[0]).toEqual(['f1', { kind: 'projects', by: editor.me.id }])
   })
 
+  it('passes on a working flag with the change itself, so nothing needs fetching', async () => {
+    const { owner, editor } = await folder()
+    const changes: HubEvent[] = []
+    let opened = 0
+    events = createHubEvents({
+      targets: () => [{ folderId: 'fw', hubUrl: base, token: owner.token }],
+      onOpen: () => { opened++ },
+      onChange: (_id, e) => changes.push(e),
+      onGone: () => {},
+    })
+    events.reconcile()
+    await until(() => opened === 1)
+    const project = await post('/api/space/projects', { log: { name: 'Song', daw: 'Logic Pro' } }, { 'X-Hub-Token': editor.token })
+    const w = `${base}/api/space/projects/${project.project.id}/working`
+    await fetch(w, { method: 'PUT', headers: { 'X-Hub-Token': editor.token } })
+    await until(() => changes.length === 2)
+    expect(changes[1]).toMatchObject({ kind: 'working', projectId: project.project.id, by: editor.me.id, rev: 1, working: { by: editor.me.id, name: 'Bob' } })
+    await fetch(w, { method: 'DELETE', headers: { 'X-Hub-Token': editor.token } })
+    await until(() => changes.length === 3)
+    expect(changes[2]).toEqual({ kind: 'working', projectId: project.project.id, by: editor.me.id, working: null, rev: 2 })
+  })
+
   it('reports a removed member as gone and stops when the folder goes away', async () => {
     const { owner, editor } = await folder()
     const gone: string[] = []

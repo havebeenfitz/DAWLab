@@ -64,6 +64,8 @@ All bodies are JSON. Errors that a caller without access could use to probe the 
 | POST | `/api/space/projects` | owner/admin/edit | `{ log }` (same as the old create) | `201 { project: { id, name, daw, addedAt, addedBy } }` |
 | PATCH | `/api/space/projects/:projectId` | owner/admin | `{ name }` | `{ project, rename }`. `rename` is `{ from, to, at }`, or `null` when the name stays the same. The hub also adds it to the project log's `renames`, see [Renames](#renames). A name that can't be a file name is `400 { error }`. |
 | DELETE | `/api/space/projects/:projectId` | owner/admin | – | `204`. Removes the project from the space. |
+| PUT | `/api/space/projects/:projectId/working` | owner/admin/edit | – | `{ working }`. "I'm working on it": the caller's flag on the project, taking it over from anyone else. Setting it again changes nothing. |
+| DELETE | `/api/space/projects/:projectId/working` | owner/admin/edit | – | `{ working }`. Clears the caller's own flag; someone else's stays. |
 | * | `/api/space/projects/:projectId/...` | member | – | Same sub-routes and semantics as `/api/project/...`: `GET ''`, `PUT log`, `POST objects/missing`, `PUT\|GET\|HEAD objects/:hash`, `PUT\|GET commits/:cid/filemap`. `GET\|POST commits/:cid/comments` is a stub that answers `[]` and stores nothing, for apps older than 1.8. Write and filemap routes need owner/admin/edit. `GET ''` returns `{ role, log }`, with `role` mapped `owner` and `admin` → `edit`. |
 
 Validation: `name` (space) is trimmed, 1–100 characters; `memberName` is trimmed, 1–60 characters. A project's new `name` is trimmed and must work as a file name: 1–120 characters, none of `/ \ : * ? " < > |` or control characters, no leading dot. Invite `expiresInDays` and `maxUses` must be whole numbers in range or are `400`. `GET /api/space/invites` lists every invite the owner hasn't revoked, expired and used-up ones included (compare `expiresAt` and `uses`/`maxUses`).
@@ -74,6 +76,7 @@ Response shapes:
 - `me` = `{ id, name, role }`
 - `members` = `[{ id, name, role, joinedAt }]`
 - `projects` = `[{ id, name, daw, addedAt, addedBy, updatedAt }]`, where `updatedAt` is when that project's log was last written.
+- `working` (in `GET /api/space` and the working routes) = `{ rev, claims: { [projectId]: { by, name, since } } }`: who works on which project, one person per project. `rev` goes up with every change, so an app keeps the newest of what it hears. Claims of people who left and of deleted projects are left out. Hubs older than 1.12 don't send it, and apps then show no flags.
 
 A project id that isn't in the caller's space is the hidden 404, exactly like a bad token.
 
@@ -106,11 +109,11 @@ Nothing about where a Mac keeps projects reaches the hub: logs carry no paths, a
 Apps don't poll. Each app keeps one `GET /api/space/events` stream open per shared folder, with its member token in `X-Hub-Token` (a bad token is the hidden 404, like everywhere else). The hub writes:
 
 - `event: hello` once, when the stream opens.
-- `event: change` with `data: { kind, projectId?, by }` when another member changed the folder. `kind` is `versions` (a `PUT log`), `projects` (a project added, renamed or deleted) or `space` (folder renamed, someone joined, a role changed, someone left or was removed). The member who made the change (`by`) doesn't get it.
+- `event: change` with `data: { kind, projectId?, by }` when another member changed the folder. `kind` is `versions` (a `PUT log`), `projects` (a project added, renamed or deleted), `space` (folder renamed, someone joined, a role changed, someone left or was removed) or `working` (someone set or cleared their working flag). A `working` event also carries `working` (the project's claim now, or `null`) and `rev`, so apps apply it without fetching anything; apps older than 1.12 ignore it. The member who made the change (`by`) doesn't get it.
 - `event: closed`, then the end of the stream, when that member was removed or left, or the folder was deleted.
 - A comment line `:` every 50 seconds as a heartbeat, so proxies keep the connection open and the app can tell a dead stream from a quiet one.
 
-Events carry no content: the app fetches what changed with the usual routes. It reconnects with growing, jittered waits (2 s up to 5 min), treats 2 minutes without a byte as a dead stream, and after a reconnect looks once for anything it missed. At most 3 streams per member token stay open; a new one closes the oldest.
+Apart from `working`, events carry no content: the app fetches what changed with the usual routes. It reconnects with growing, jittered waits (2 s up to 5 min), treats 2 minutes without a byte as a dead stream, and after a reconnect looks once for anything it missed. At most 3 streams per member token stay open; a new one closes the oldest.
 
 A `PUT log` is announced only when the set of versions changes (commit ids per branch, previews, dismissals). Every sync writes its logs, and two Macs differ in details like `metadata` or `bpm`; announcing those made apps wake each other forever. See [the incident](incidents/2026-11-27-sync-loop.md).
 

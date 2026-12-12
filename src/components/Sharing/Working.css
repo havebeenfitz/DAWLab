@@ -1,0 +1,23 @@
+/* "I'm working on it": green when it's you, amber when it's someone else. */
+.working-dot { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; flex: none; }
+
+.working-badge {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 1px 7px; border-radius: 999px; font-size: 11px; line-height: 16px;
+  color: #fbbf24; background: rgba(251, 191, 36, 0.12);
+}
+.working-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working-badge.mine { color: #4ade80; background: rgba(74, 222, 128, 0.12); }
+
+/* Save card: "Done working" checkbox, and a note when someone else is on it. */
+.unsaved-working { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: #b5b5b5; cursor: pointer; user-select: none; }
+.unsaved-working input { accent-color: #4ade80; width: 14px; height: 14px; margin: 0; cursor: pointer; }
+.unsaved-working-other { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; color: #fbbf24; }
+
+.working-inline { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.working-inline:hover { color: #fff; }
+.working-inline.mine { color: #4ade80; }
+.working-inline.other { color: #fbbf24; }
+.working-inline:disabled { cursor: default; }
+.unsaved-working-take { background: none; border: 0; padding: 0; font: inherit; color: #fde68a; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.unsaved-working-take:hover { color: #fff; }

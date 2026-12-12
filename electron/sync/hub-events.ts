@@ -50,7 +50,7 @@ export function parseEventBlock(block: string): { event: string; data: string } 
   return data.length || event !== 'message' ? { event, data: data.join('\n') } : null
 }
 
-const KINDS = new Set<HubEvent['kind']>(['versions', 'projects', 'space'])
+const KINDS = new Set<HubEvent['kind']>(['versions', 'projects', 'space', 'working'])
 
 function parseChange(data: string): HubEvent | null {
   try {
@@ -60,6 +60,7 @@ function parseChange(data: string): HubEvent | null {
       kind: v.kind,
       ...(typeof v.projectId === 'string' ? { projectId: v.projectId } : {}),
       ...(typeof v.by === 'string' ? { by: v.by } : {}),
+      ...(v.kind === 'working' ? { working: v.working ?? null, rev: v.rev } : {}),
     }
   } catch {
     return null

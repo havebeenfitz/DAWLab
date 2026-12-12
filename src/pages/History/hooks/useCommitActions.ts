@@ -20,6 +20,10 @@ interface CommitActionsOptions {
   loadProjectLog: (projectName: string) => Promise<void>;
   requestPath: (action: PendingPathAction | null) => void;
   storage: StorageWarning;
+  /** Shared projects: clear your "I'm working on it" flag once this save is uploaded. */
+  releaseWorking?: boolean;
+  /** After a version was saved (not when saving failed). */
+  onCommitted?: () => void;
 }
 
 const errorText = (error: any): string => error?.message || String(error);
@@ -33,7 +37,6 @@ export function useCommitActions(o: CommitActionsOptions) {
   /** Commit message being typed */
   const [commitMessage, setCommitMessage] = useState<string>("");
   const [isCommitting, setIsCommitting] = useState(false);
-  const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
 
   // Which commit is currently being restored (for the spinning animation)
   const [restoringCommitId, setRestoringCommitId] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export function useCommitActions(o: CommitActionsOptions) {
         messageOverride || commitMessage,
         o.selectedBranch,
         o.username || "",
+        { releaseWorking: !!o.releaseWorking },
       );
 
       // Reset form
@@ -68,6 +72,7 @@ export function useCommitActions(o: CommitActionsOptions) {
 
       // Reload the project log to show the new commit
       await o.loadProjectLog(passedProject);
+      o.onCommitted?.();
 
       // "Save first" before a Restore: the work is saved, now do the Restore that was asked for.
       if (pendingCheckoutId) {
@@ -135,30 +140,6 @@ export function useCommitActions(o: CommitActionsOptions) {
     if (commitMessage.trim()) {
       await performCommit(commitMessage);
     }
-  };
-
-  /** Save button in the header: warns if nothing changed, otherwise opens the commit form. */
-  const handleSaveButtonClick = async () => {
-    if (!projectPath || projectPath === "/" || projectPath === "NA") {
-      o.requestPath({ type: "commit" });
-      return;
-    }
-
-    const skipDuplicateWarning = await shouldSkipWarning("duplicate-commit");
-    if (!o.hasUnsavedChanges && !skipDuplicateWarning) {
-      setShowDuplicateWarning(true);
-      return;
-    }
-    setIsCreatingCommit(true);
-  };
-
-  const handleDuplicateCommitAnyway = () => {
-    setShowDuplicateWarning(false);
-    setIsCreatingCommit(true);
-  };
-
-  const handleCancelDuplicateCommit = () => {
-    setShowDuplicateWarning(false);
   };
 
   const cancelCommitForm = () => {
@@ -298,16 +279,12 @@ export function useCommitActions(o: CommitActionsOptions) {
     isCreatingCommit,
     setIsCreatingCommit,
     isCommitting,
-    showDuplicateWarning,
     restoringCommitId,
     showUnsavedWarning,
     showDeleteConfirmation,
     isDeletingCommit,
     handleSaveCommit,
     resumeCommitAfterPath,
-    handleSaveButtonClick,
-    handleDuplicateCommitAnyway,
-    handleCancelDuplicateCommit,
     cancelCommitForm,
     handleCheckout,
     handleProceedAnyway,

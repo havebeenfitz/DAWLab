@@ -11,10 +11,11 @@ import {
   shareProject, syncProject, openSharedProject,
 } from './hub-client'
 import {
-  listLocalSpaces, getLocalSpace, getSpaceForProject, shareFolder, joinSpace, getSpaceDetails,
+  listLocalSpaces, getLocalSpace, getSpaceForProject, onSpacesChanged, shareFolder, joinSpace, getSpaceDetails,
   listInvites, getServerStorage, createInvite, revokeInvite, changeMemberRole, removeMember, leaveSpace, stopSharing,
-  deleteProjectFromServer, previewInvite, countIncomingVersions, spaceRootInfo, setSpaceRoot, keepSpaceRoot, checkSpaceRoot,
+  deleteProjectFromServer, previewInvite, workingByProject, setProjectWorking, countIncomingVersions, spaceRootInfo, setSpaceRoot, keepSpaceRoot, checkSpaceRoot,
 } from './spaces-client'
+import { onWorkingChanged } from './working'
 import { pauseSpaceSync, requestManualSpaceSync, requestProjectSync, requestSharedProjectSync, startAutoSync, syncAllSpaces, whileFolderIdle, type SyncStatus } from './auto-sync'
 
 /** Never hand tokens to the renderer: it only needs to know what is shared and how. */
@@ -42,6 +43,17 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send('hub-parallel-placed', { projectName, moves })
   })
+
+  // "I'm working on this" flags: the window gets the whole list whenever one changes.
+  // Names of people and projects come from the folders, so a change there is sent too.
+  const sendWorking = () => {
+    const win = getWindow()
+    if (win && !win.isDestroyed()) win.webContents.send('hub-working', workingByProject())
+  }
+  onWorkingChanged(sendWorking)
+  onSpacesChanged(sendWorking)
+  ipcMain.handle('hub-get-working', () => workingByProject())
+  ipcMain.handle('hub-set-working', (_ev, projectName: string, working: boolean) => setProjectWorking(String(projectName), working === true))
 
   // ---- server connection
   ipcMain.handle('hub-get-settings', () => {

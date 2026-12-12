@@ -90,9 +90,13 @@ Rename a project in DAWLab and everyone in the shared folder gets the new name. 
 
 ![A shared folder syncing, with download progress](docs/screenshots/pull-progress.jpg)
 
-DAWLab syncs shared folders every few minutes and after you save. **Pull** in a project, or **Sync now** on the folder, gets everyone's latest versions right away. Large files show their progress: size done, percentage and the file name.
+DAWLab syncs shared folders every few minutes and after you save. **Pull** in a project (click **synced …** under its name), or **Sync now** on the folder, gets everyone's latest versions right away. Large files show their progress: size done, percentage and the file name.
 
 If access to a folder is closed (you were removed, or the owner stopped sharing), the folder says so and keeps your copies. Enter a new code or stop syncing it.
+
+### I'm working on it
+
+In a shared project, tick **I'm working** under the project's name so everyone in the folder sees it, on the project and on its tile in the Library. When you save, **Done working** is ticked: the save clears your flag once it's uploaded. Untick it to save and keep working. While someone else works on a project, it shows their name and Save waits: **Take over to save** (or a click on their name) asks first, then it's yours. Setting or clearing a flag is one small request, and the others hear it over the connection DAWLab already keeps open, so nothing is polled.
 
 ## Parallel versions
 

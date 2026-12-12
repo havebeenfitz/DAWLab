@@ -15,6 +15,7 @@ import { ContextMenu, createCommitMenuItems } from "@/components/ContextMenu";
 import { InputModal } from "@/components/InputModal";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { TagChip } from "@/components/ui/TagChip";
+import { sinceText } from "@/components/Sharing/Working";
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -57,6 +58,12 @@ export interface CommitGraphProps {
   onSelectUnsaved?: () => void;
   /** The version the unsaved changes are compared with. */
   unsavedBaseMessage?: string | null;
+  /**
+   * Shared projects: the "I'm working on it" flag at save time. When it's
+   * yours, a checkbox (checked by default) clears it with the save; when it's
+   * someone else's, Save waits until you take it over.
+   */
+  workingOnSave?: { mine: true; release: boolean; setRelease: (release: boolean) => void } | { mine: false; name: string; since: string; takeOver?: () => void };
   /** Opens the Discard dialog. */
   onDiscard?: () => void;
   selectedCommitId?: string | null;
@@ -175,6 +182,7 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
   unsavedSelected = false,
   onSelectUnsaved,
   unsavedBaseMessage,
+  workingOnSave,
   onDiscard,
   selectedCommitId: selectedCommitIdProp,
   onCommitSelect,
@@ -449,6 +457,8 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
     );
   }
 
+  // Someone else works on this project: saving waits until you take it over.
+  const busyElsewhere = !!workingOnSave && !workingOnSave.mine;
   const selected = unsavedSelected ? null : sortedCommits.find((c) => String(c.commit_id) === String(effectiveSelectedCommitId)) ?? null;
   const selectedStatus = selected ? getCommitStatus(selected, currentCommitId, lastCheckoutTimestamp, hasUnsavedChanges) : null;
   const isRestoringSelected = !!selected && String(restoringCommitId) === String(selected.commit_id);
@@ -477,7 +487,7 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
                 data-rail-mark="unsaved"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (newCommitMessage.trim() && !isCommitting) onSaveCommit(newCommitMessage);
+                  if (newCommitMessage.trim() && !isCommitting && !busyElsewhere) onSaveCommit(newCommitMessage);
                 }}
               >
                 <span className="rail-gutter" aria-hidden />
@@ -513,7 +523,7 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
                       onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.blur(); }}
                       autoComplete="off"
                     />
-                    <button type="submit" className="unsaved-btn primary" disabled={isCommitting || !newCommitMessage.trim()}>
+                    <button type="submit" className="unsaved-btn primary" disabled={isCommitting || !newCommitMessage.trim() || busyElsewhere}>
                       {isCommitting ? "Saving…" : "Save"}
                     </button>
                     {hasUnsavedChanges && onDiscard && (
@@ -535,6 +545,26 @@ export const CommitGraph: React.FC<CommitGraphProps> = ({
                       </button>
                     )}
                   </div>
+                  {workingOnSave?.mine && (
+                    <label className="unsaved-working" title="Unchecked: everyone still sees you're working on it after this save">
+                      <input
+                        type="checkbox"
+                        checked={workingOnSave.release}
+                        onChange={(e) => workingOnSave.setRelease(e.target.checked)}
+                        disabled={isCommitting}
+                      />
+                      Done working
+                    </label>
+                  )}
+                  {workingOnSave && !workingOnSave.mine && (
+                    <div className="unsaved-working-other" role="note">
+                      <span className="working-dot" aria-hidden />
+                      <span>{workingOnSave.name} is working on it {sinceText(workingOnSave.since)}.</span>
+                      {workingOnSave.takeOver && (
+                        <button type="button" className="unsaved-working-take" onClick={workingOnSave.takeOver}>Take over to save</button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </form>
             )}

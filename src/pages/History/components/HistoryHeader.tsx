@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { ChevronLeft, GalleryHorizontalEnd, Settings, Share2, Headphones, Users, RefreshCw, Undo2 } from 'lucide-react';
+import { ChevronLeft, GalleryHorizontalEnd, Settings, Share2, Headphones, Users, RefreshCw } from 'lucide-react';
 import logo from '@/assets/logo.png';
-import { ActionButton } from '@/components/ui/ActionButton';
 import { dawInfo } from '@/lib/daw';
 import type { ProjectAccess } from '@/hooks/useProjectAccess';
 import { relativeTime, type SyncStatus } from '@/components/Sharing/hub';
 import { TransferBar } from '@/components/Sharing/TransferBar';
+import { WorkingToggle } from '@/components/Sharing/Working';
+import type { ProjectWorking } from '@/components/Sharing/hub';
 import type { TransferProgress } from '../../../../shared/transfer-progress';
 
 interface Props {
@@ -20,20 +21,26 @@ interface Props {
   alternativesMenu: ReactNode;
   onBack: () => void;
   onToggleAlternatives: () => void;
-  onSave: () => void;
   onOpenInDaw: () => void;
   onShare: () => void;
   onToggleSettings: () => void;
   /** Shared projects only: new versions waiting on the hub, and pulling them. */
   sync?: { incoming: number; pulling: boolean; pull: () => void; transfer?: TransferProgress | null };
-  /** Files differ from the last saved version: how many, and opening the Discard dialog. */
-  discard?: { count: number; open: () => void };
+  /** Shared projects on a server that keeps them: the "I'm working on it" flag. */
+  workingFlag?: { working: ProjectWorking; busy: boolean; onToggle: () => void };
 }
 
-/** Top bar of a project: where you are, alternatives, and what you can do with it. */
+/**
+ * Top bar of a project: where you are and how it's shared on the left (sync
+ * state, Pull and the "I'm working on it" flag live in that line), and only
+ * Alternatives, Open in, Share and Settings as buttons. Saving and Discard are
+ * on the Unsaved changes card of the rail.
+ */
 export function HistoryHeader(p: Props) {
   const daw = dawInfo(p.daw);
   const shared = p.access.folder;
+  const sync = shared ? p.sync : undefined;
+  const syncing = p.syncStatus?.state === 'syncing';
   return (
     <div className="history-header">
       {/* Where you are */}
@@ -55,11 +62,34 @@ export function HistoryHeader(p: Props) {
             <span className="text-gray-400 text-[14px] font-medium whitespace-nowrap" title="Current alternative">{p.alternative || 'main'}</span>
           </h2>
           {shared && (
-            <span className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
+            <span className="header-status">
               {p.access.isListener ? <Headphones size={12} aria-hidden /> : <Users size={12} aria-hidden />}
-              {p.access.isListener ? 'Listening in' : 'Shared in'} “{shared.name}”
-              {' · '}
-              {p.syncStatus?.state === 'syncing' ? 'syncing…' : `synced ${relativeTime(p.syncStatus?.lastSync ?? shared.lastSync)}`}
+              <span className="truncate">{p.access.isListener ? 'Listening in' : 'Shared in'} “{shared.name}”</span>
+              <span aria-hidden>·</span>
+              {sync ? (
+                <button
+                  type="button"
+                  className="header-status-link"
+                  onClick={sync.pull}
+                  disabled={sync.pulling}
+                  aria-label={sync.pulling ? 'Pulling…' : sync.incoming > 0 ? `Pull, ${sync.incoming} new` : 'Pull'}
+                  title={sync.incoming > 0
+                    ? `${sync.incoming} new version${sync.incoming === 1 ? '' : 's'} from others. Get them and send yours`
+                    : 'Get everyone’s latest versions and send yours'}
+                >
+                  <RefreshCw size={11} aria-hidden className={sync.pulling || syncing ? 'animate-spin' : ''} />
+                  {sync.pulling ? 'pulling…' : syncing ? 'syncing…' : `synced ${relativeTime(p.syncStatus?.lastSync ?? shared.lastSync)}`}
+                  {sync.incoming > 0 && !sync.pulling && <span className="header-status-new">{sync.incoming} new</span>}
+                </button>
+              ) : (
+                <span>{syncing ? 'syncing…' : `synced ${relativeTime(p.syncStatus?.lastSync ?? shared.lastSync)}`}</span>
+              )}
+              {p.workingFlag && !p.showSettings && (
+                <>
+                  <span aria-hidden>·</span>
+                  <WorkingToggle working={p.workingFlag.working} busy={p.workingFlag.busy} onToggle={p.workingFlag.onToggle} />
+                </>
+              )}
             </span>
           )}
         </div>
@@ -88,50 +118,22 @@ export function HistoryHeader(p: Props) {
 
       {/* Actions */}
       <div className="history-header-actions">
+        {sync?.pulling && sync.transfer && <TransferBar transfer={sync.transfer} compact />}
         {!p.showSettings && !p.access.isListener && (
-          <>
-            {p.discard && p.discard.count > 0 && (
-              <button
-                type="button"
-                className="btn-pill group px-5"
-                onClick={p.discard.open}
-                title={`${p.discard.count} file${p.discard.count === 1 ? '' : 's'} changed since the last save. Go back to it`}
-              >
-                <Undo2 size={16} aria-hidden className="text-gray-400 group-hover:text-white" />
-                <span>Discard changes</span>
-              </button>
-            )}
-            <ActionButton variant="save" onClick={p.onSave} className="btn-pill px-5">
-              Save version
-            </ActionButton>
-            <button type="button" className="btn-pill group px-5" onClick={p.onOpenInDaw} title={`Open in ${daw.name}`}>
-              <span className="text-gray-400 group-hover:text-white pill-label">Open in</span>
-              {daw.logo ? <img src={daw.logo} alt={daw.name} className="w-[18px] h-[18px] object-contain" /> : <span>{daw.name}</span>}
-            </button>
-          </>
-        )}
-        {shared && p.sync && (
-          <button
-            type="button"
-            className="btn-pill group px-5 relative"
-            onClick={p.sync.pull}
-            disabled={p.sync.pulling}
-            aria-label={p.sync.pulling ? 'Pulling…' : p.sync.incoming > 0 ? `Pull, ${p.sync.incoming} new` : 'Pull'}
-            title={p.sync.incoming > 0
-              ? `${p.sync.incoming} new version${p.sync.incoming === 1 ? '' : 's'} from others. Get them and send yours`
-              : 'Get everyone’s latest versions and send yours'}
-          >
-            <RefreshCw size={16} aria-hidden className={`text-gray-400 group-hover:text-white ${p.sync.pulling ? 'animate-spin' : ''}`} />
-            <span className="pill-label">{p.sync.pulling ? 'Pulling…' : 'Pull'}</span>
-            {p.sync.incoming > 0 && !p.sync.pulling && (
-              <span className="ui-badge" aria-label={`${p.sync.incoming} new from others`}>{p.sync.incoming} new</span>
-            )}
+          <button type="button" className="btn-pill group px-5" onClick={p.onOpenInDaw} title={`Open in ${daw.name}`}>
+            <span className="text-gray-400 group-hover:text-white pill-label">Open in</span>
+            {daw.logo ? <img src={daw.logo} alt={daw.name} className="w-[18px] h-[18px] object-contain" /> : <span>{daw.name}</span>}
           </button>
         )}
-        {shared && p.sync?.pulling && p.sync.transfer && <TransferBar transfer={p.sync.transfer} compact />}
-        <button type="button" className="btn-pill group px-5" onClick={p.onShare} disabled={!p.projectName} aria-label={shared ? 'Sharing' : 'Share'}>
-          <Share2 size={16} aria-hidden className="text-gray-400 group-hover:text-white" />
-          <span className="pill-label">{shared ? 'Sharing' : 'Share'}</span>
+        <button
+          type="button"
+          className="btn-pill-icon"
+          onClick={p.onShare}
+          disabled={!p.projectName}
+          aria-label={shared ? 'Sharing' : 'Share'}
+          title={shared ? `Sharing: “${shared.name}”` : 'Share'}
+        >
+          <Share2 size={17} aria-hidden />
         </button>
         {!p.access.isListener && (
           <button

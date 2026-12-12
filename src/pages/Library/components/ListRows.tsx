@@ -1,4 +1,5 @@
 import { Music, AudioLines, Users } from 'lucide-react';
+import { WorkingBadge } from '@/components/Sharing/Working';
 import { TagChip } from '@/components/ui/TagChip';
 import type { Project, Folder, AudioItem } from '@/types/library';
 import { audioExtLabel, formatListDate, getProjectIcon } from '../libraryDisplay';
@@ -153,6 +154,7 @@ export function ProjectRow({ ctx, item: project }: RowProps<Project>) {
       </div>
       <div className="list-name-stack">
         <span className="list-name">{project.name}</span>
+        <WorkingBadge claim={ctx.working[project.name]?.claim} />
         <RowPlaybar ctx={ctx} id={project.id} />
       </div>
       <div className="list-meta">

@@ -15,6 +15,7 @@ import { getUserDir, getUsername } from '../dawvcs/core/constants'
 import { loadRegistry } from '../dawvcs/core/registry'
 import { listLocalSpaces, listSpaceProjects, readSpaceProjectLog, localNameOf, onSpacesChanged } from '../sync/spaces-client'
 import { createHubEvents } from '../sync/hub-events'
+import { applyWorkingEvent } from '../sync/working'
 import { requestSpaceSync } from '../sync/auto-sync'
 import { alertsFor, withSummaries, markRead, setMuted, setSound, soundPlan, unreadCount, SOUND_EXTENSIONS, type Alert, type FeedState, type SoundPlan, type VersionNotice } from './version-feed'
 import { checkForNewVersions, feedStore } from './version-watcher'
@@ -155,6 +156,8 @@ export function registerNotificationIpc(ipcMain: IpcMain, getWindow: () => Brows
     onOpen: (folderId) => { void checkFolder(folderId, false) },
     onChange: (folderId, event) => {
       if (event.kind === 'versions') void checkFolder(folderId, true)
+      // The event carries the flag itself: nothing to fetch.
+      else if (event.kind === 'working') applyWorkingEvent(folderId, event)
       else void requestSpaceSync(folderId)
     },
     // The folder's sync finds out what happened and marks access closed; the stream list follows.

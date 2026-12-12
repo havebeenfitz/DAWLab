@@ -161,6 +161,66 @@ describe('space events', () => {
     editorStream.close()
   })
 
+  it('working flags: one request to set, one to clear, and the event carries the change', async () => {
+    const { owner, editor } = await space()
+    const inv = await call('POST', '/api/space/invites', owner.token, { role: 'listen' })
+    const listener = (await call('POST', '/api/join', undefined, { code: inv.json.code, memberName: 'Cara' })).json as JoinResponse
+    const projectId = (await call('POST', '/api/space/projects', editor.token, { log: { name: 'Song', daw: 'Logic Pro' } })).json.project.id
+    const w = `/api/space/projects/${projectId}/working`
+    const ownerStream = await listen(owner.token)
+    const editorStream = await listen(editor.token)
+    await ownerStream.until(() => ownerStream.received.some((b) => b.startsWith('event: hello')))
+    await editorStream.until(() => editorStream.received.some((b) => b.startsWith('event: hello')))
+
+    expect((await call('GET', '/api/space', owner.token)).json.working).toEqual({ rev: 0, claims: {} })
+
+    const set = await call('PUT', w, editor.token)
+    expect(set.status).toBe(200)
+    const claim = set.json.working.claims[projectId]
+    expect(claim).toMatchObject({ by: editor.me.id, name: 'Bob' })
+    expect(set.json.working.rev).toBe(1)
+    await ownerStream.until(() => ownerStream.changes().length === 1)
+    expect(ownerStream.changes()[0]).toEqual({ kind: 'working', projectId, by: editor.me.id, working: claim, rev: 1 })
+
+    // Setting it again changes nothing and tells nobody.
+    expect((await call('PUT', w, editor.token)).json.working.rev).toBe(1)
+    // A listener can't; a project of another folder is the hidden 404.
+    expect((await call('PUT', w, listener.token)).status).toBe(403)
+    const other = await space()
+    expect((await call('PUT', w, other.owner.token)).status).toBe(404)
+    // Someone else clearing it leaves Bob's flag alone.
+    expect((await call('DELETE', w, owner.token)).json.working.claims[projectId].by).toBe(editor.me.id)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ownerStream.changes()).toHaveLength(1)
+    expect(editorStream.changes()).toHaveLength(0)
+
+    // Taking it over.
+    const taken = await call('PUT', w, owner.token)
+    expect(taken.json.working).toMatchObject({ rev: 2, claims: { [projectId]: { by: owner.me.id, name: 'Alice' } } })
+    await editorStream.until(() => editorStream.changes().length === 1)
+    expect(editorStream.changes()[0]).toMatchObject({ kind: 'working', projectId, by: owner.me.id, rev: 2 })
+    // Bob's late "done" doesn't clear Alice's flag.
+    expect((await call('DELETE', w, editor.token)).json.working.claims[projectId].by).toBe(owner.me.id)
+
+    const cleared = await call('DELETE', w, owner.token)
+    expect(cleared.json.working).toEqual({ rev: 3, claims: {} })
+    await editorStream.until(() => editorStream.changes().length === 2)
+    expect(editorStream.changes()[1]).toEqual({ kind: 'working', projectId, by: owner.me.id, working: null, rev: 3 })
+    expect((await call('GET', '/api/space', editor.token)).json.working).toEqual({ rev: 3, claims: {} })
+
+    // A removed member's flag, and a deleted project's, are gone.
+    await call('PUT', w, editor.token)
+    expect(Object.keys((await call('GET', '/api/space', owner.token)).json.working.claims)).toEqual([projectId])
+    expect((await call('DELETE', `/api/space/members/${editor.me.id}`, owner.token)).status).toBe(204)
+    expect((await call('GET', '/api/space', owner.token)).json.working.claims).toEqual({})
+    await call('PUT', w, owner.token)
+    expect((await call('DELETE', `/api/space/projects/${projectId}`, owner.token)).status).toBe(204)
+    expect((await call('GET', '/api/space', owner.token)).json.working.claims).toEqual({})
+
+    ownerStream.close()
+    editorStream.close()
+  })
+
   it('closes the stream of a removed member, and every stream when the folder is deleted', async () => {
     const { owner, editor } = await space()
     const ownerStream = await listen(owner.token)

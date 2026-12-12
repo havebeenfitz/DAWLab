@@ -44,33 +44,6 @@ export function HistoryWarningModals({ commits, storage, onManageSettings }: Pro
         ]}
         onCancel={commits.handleCancelCheckout}
       />
-      {/* Duplicate Commit Warning Modal */}
-      <WarningModal
-        isOpen={commits.showDuplicateWarning}
-        warningType="duplicate-commit"
-        title="No Changes Detected"
-        message={
-          <>
-            Your project files haven't changed since the last save.
-            <br />
-            <br />
-            This save will be identical to the previous one.
-          </>
-        }
-        actions={[
-          {
-            label: "Cancel",
-            onClick: commits.handleCancelDuplicateCommit,
-            variant: "cancel",
-          },
-          {
-            label: "Save Anyway",
-            onClick: commits.handleDuplicateCommitAnyway,
-            variant: "warning",
-          },
-        ]}
-        onCancel={commits.handleCancelDuplicateCommit}
-      />
       {/* Storage Warning Modal */}
       <StorageWarningModal
         isOpen={storage.showStorageWarning}

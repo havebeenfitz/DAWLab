@@ -2,6 +2,7 @@ import type React from 'react';
 import type { Project, Folder, AudioItem } from '@/types/library';
 import type { ItemKind, SelectableKind } from '../libraryDisplay';
 import type { DraggedItem } from '../hooks/useLibraryDragDrop';
+import type { ProjectWorking } from '@/components/Sharing/hub';
 
 /** Everything a grid tile or list row needs to render and react to input. */
 export interface LibraryItemContext {
@@ -9,6 +10,8 @@ export interface LibraryItemContext {
   projects: Project[];
   audioItems: AudioItem[];
   tagColors: Record<string, string>;
+  /** "I'm working on it" flags of shared projects, by project name. */
+  working: Record<string, ProjectWorking>;
   /** Folders shared with others, keyed by folder id. */
   sharedFolders: Record<string, unknown>;
   selectionKeys: Set<string>;

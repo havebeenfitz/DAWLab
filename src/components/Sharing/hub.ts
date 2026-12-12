@@ -57,6 +57,14 @@ export interface InvitePreview {
   alreadyIn?: { folderId: string; role: SpaceRole }
 }
 
+/** A shared project's "I'm working on this" flag. */
+export interface ProjectWorking {
+  /** The folder's server keeps flags and you may edit, so you can set yours. */
+  canSet: boolean
+  /** Who works on it now; null when nobody does. */
+  claim: { name: string; since: string; mine: boolean } | null
+}
+
 /** A shared project renamed on this Mac by a sync. */
 export interface RenamedProject { from: string; to: string; folderRenamed: boolean; folderKept?: string }
 /** What a sync renamed on this Mac, and what waits for the project to be closed in its DAW. */
@@ -294,6 +302,10 @@ export const hub = {
   /** Folder owner only: deletes a project from the server for everyone; your copy stays. */
   deleteFromServer: (projectName: string) => invoke<{ folderId: string }>('hub-delete-project-from-server', projectName),
   takePendingJoin: () => invoke<string | null>('hub-take-pending-join'),
+  /** "I'm working on this" flags of shared projects, by project name. */
+  getWorking: () => invoke<Record<string, ProjectWorking>>('hub-get-working'),
+  /** Sets your flag (taking it over from anyone else) or clears it. */
+  setWorking: (projectName: string, working: boolean) => invoke<ProjectWorking | null>('hub-set-working', projectName, working),
 }
 
 // ---------------------------------------------------------------- events
@@ -334,6 +346,10 @@ export const onNoticesChanged = <T,>(cb: Listener<T>) => subscribe<T>('notificat
 /** New versions arrived while DAWLab is in front: shown as toasts. */
 export const onVersionAlerts = (cb: Listener<Array<{ title: string; body: string }>>) =>
   subscribe<Array<{ title: string; body: string }>>('version-alerts', cb)
+
+/** Someone set or cleared a working flag (or names changed): the whole list. */
+export const onWorkingChanged = (cb: Listener<Record<string, ProjectWorking>>) =>
+  subscribe<Record<string, ProjectWorking>>('hub-working', cb)
 
 /** A dawlab://join link opened while the app was running. */
 export const onJoinLink = (cb: Listener<string>) => subscribe<string>('join-shared', cb)

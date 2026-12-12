@@ -55,6 +55,7 @@ import { WarningModal } from '@/components/WarningModal/WarningModal';
 import { useDeleteFromServer } from './hooks/useDeleteFromServer';
 import { useRenameProject } from './hooks/useRenameProject';
 import { InputModal } from '@/components/InputModal';
+import { useWorkingFlags } from '@/hooks/useWorking';
 
 const VIEW_MODE_KEY = 'dawlab-library-view-mode';
 
@@ -246,11 +247,14 @@ export const Library: React.FC = () => {
     });
   };
 
+  const workingFlags = useWorkingFlags();
+
   /** Drop on the container or an item: persist the reordered view. */
   const finishReorderDrop = () => { order.saveViewOrder(); drag.setDraggedItem(null); };
 
   const itemContext: LibraryItemContext = {
     folders, projects, audioItems,
+    working: workingFlags,
     tagColors: tags.tagColors,
     sharedFolders: sharing.folders,
     selectionKeys: selection.selection.keys,

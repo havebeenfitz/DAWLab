@@ -1,6 +1,6 @@
 /** Read-modify-write of a space's members, projects and meta, each under its own lock. */
 import crypto from 'node:crypto'
-import type { AssignableRole, SpaceInfo, SpaceMe, SpaceMember, SpaceProject, SpaceRole } from '../../shared/hub-protocol.ts'
+import type { AssignableRole, SpaceInfo, SpaceMe, SpaceMember, SpaceProject, SpaceRole, WorkingClaim, WorkingState } from '../../shared/hub-protocol.ts'
 import type { Storage } from './storage.ts'
 import { HttpError, newToken, nowIso, sha256, withLock } from './http-util.ts'
 import {
@@ -122,7 +122,43 @@ export function createSpaceStore(storage: Storage) {
     }))
   }
 
+  const storedWorking = async (spaceId: string): Promise<WorkingState> =>
+    (await storage.getJson<WorkingState>(keys.working(spaceId))) ?? { rev: 0, claims: {} }
+
+  /**
+   * Who works on what. Claims of people no longer in the folder, and of
+   * projects no longer in it, are left out.
+   */
+  async function working(spaceId: string): Promise<WorkingState> {
+    const [state, list, people] = await Promise.all([storedWorking(spaceId), projects(spaceId), members(spaceId)])
+    const projectIds = new Set(list.map((p) => p.id))
+    const memberIds = new Set(people.map((m) => m.id))
+    const claims = Object.fromEntries(Object.entries(state.claims).filter(([pid, c]) => projectIds.has(pid) && memberIds.has(c.by)))
+    return { rev: state.rev, claims }
+  }
+
+  /**
+   * Sets (`claim`) or clears (null) the claim on one project. Clearing with
+   * `onlyBy` leaves someone else's claim alone. Returns the new state and
+   * whether anything changed (the rev goes up only then).
+   */
+  async function setWorking(spaceId: string, projectId: string, claim: WorkingClaim | null, onlyBy?: string): Promise<{ state: WorkingState; changed: boolean }> {
+    const changed = await withLock(keys.working(spaceId), async () => {
+      const state = await storedWorking(spaceId)
+      const current = state.claims[projectId]
+      if (!claim && (!current || (onlyBy && current.by !== onlyBy))) return false
+      if (claim && current?.by === claim.by) return false
+      const claims = { ...state.claims }
+      if (claim) claims[projectId] = claim
+      else delete claims[projectId]
+      await storage.putJson(keys.working(spaceId), { rev: state.rev + 1, claims })
+      return true
+    })
+    return { state: await working(spaceId), changed }
+  }
+
   return {
+    working, setWorking,
     meta, members, projects, createSpace, renameSpace, deleteSpace, addMember, setRole, removeMember,
     addProject, removeProject, renameProject, listProjects,
   }

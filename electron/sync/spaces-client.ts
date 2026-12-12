@@ -24,6 +24,7 @@ import {
   applyDawFileRenames, dawFileRenamePlan, finishInterruptedRenames, folderOffline, folderRenameBlocker, setOwnFolder, isOwnFolder,
   folderIdentity, unrecordedRename, renameSeenInVersions, type FolderRename,
 } from '../dawvcs/operations/rename'
+import { applyWorkingState, folderWorking, forgetWorking } from './working'
 import { freeRoot, rootProblem, rootWarning, suggestRoot, type RootSuggestion } from './space-root'
 import { nextRename, numberedName, projectNameProblem, type ProjectRename } from '../../shared/renames'
 import { dawHoldingProject } from '../dawvcs/operations/guard'
@@ -168,6 +169,7 @@ function forgetSpace(folderId: string) {
   const { [folderId]: _gone, ...rest } = readSpaces()
   writeJsonSync(spacesFile(), rest)
   writeInviteCodes(folderId, {})
+  forgetWorking(folderId)
   spacesChanged()
 }
 
@@ -244,6 +246,7 @@ export async function syncSpace(folderId: string, onProgress: SyncProgress = () 
   let space = start
   try {
     const remote = await call<SpaceResponse>(space, '/space')
+    applyWorkingState(folderId, remote.working)
     space = { ...space, name: remote.space.name, role: remote.me.role, members: remote.members }
 
     const result: SpaceSyncResult = { folderId, pushedVersions: 0, pulledVersions: 0, addedProjects: [], uploadedProjects: [], removedProjects: [], renamedProjects: [], renamedFolders: [], waitingRenames: [], restoredProjects: [], missingFolders: [], offlineProjects: [], failed: [], space }
@@ -851,7 +854,10 @@ export async function listSpaceProjects(folderId: string): Promise<SpaceProject[
   const space = getLocalSpace(folderId)
   if (!space || space.accessClosed) return []
   const ignored = new Set(space.ignoredProjects ?? [])
-  return (await call<SpaceResponse>(space, '/space')).projects.filter((p) => !ignored.has(p.id) && !isPreviewFolder(p.name))
+  const remote = await call<SpaceResponse>(space, '/space')
+  // Also how a reconnect catches up on flags set or cleared while the stream was down.
+  applyWorkingState(folderId, remote.working)
+  return remote.projects.filter((p) => !ignored.has(p.id) && !isPreviewFolder(p.name))
 }
 
 /** One shared project's version history on the hub (no files). */
@@ -1053,11 +1059,54 @@ function ensureLibraryFolder(space: LocalSpace): LocalSpace {
   return moved
 }
 
+// ------------------------------------------------------------- working flags
+
+/** One shared project's flag as the window shows it. */
+export interface ProjectWorking {
+  /** This folder's hub keeps flags, and you may edit: you can set yours. */
+  canSet: boolean
+  /** Who works on it now; null when nobody does. */
+  claim: { name: string; since: string; mine: boolean } | null
+}
+
+/** The flag of every shared project on this Mac, by local project name. */
+export function workingByProject(): Record<string, ProjectWorking> {
+  const out: Record<string, ProjectWorking> = {}
+  for (const space of listLocalSpaces()) {
+    const w = folderWorking(space.folderId)
+    if (!w?.supported || space.accessClosed) continue
+    const canSet = space.role !== 'listen'
+    for (const [projectId, projectName] of Object.entries(space.projects)) {
+      const c = w.claims[projectId]
+      const member = c && space.members?.find((m) => m.id === c.by)
+      out[projectName] = {
+        canSet,
+        claim: c ? { name: member?.name || c.name || 'Someone', since: c.since, mine: c.by === space.memberId } : null,
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Sets your flag on a shared project (taking it over from anyone else) or
+ * clears it. One request; the others hear it from the hub as one event.
+ */
+export async function setProjectWorking(projectName: string, working: boolean): Promise<ProjectWorking | null> {
+  const found = findSharedProject(projectName)
+  if (!found) throw new Error('This project is not in a shared folder.')
+  const { space, projectId } = found
+  const res = await call<{ working: unknown }>(space, `/space/projects/${encodeURIComponent(projectId)}/working`, working ? 'PUT' : 'DELETE')
+  applyWorkingState(space.folderId, res?.working)
+  return workingByProject()[projectName] ?? null
+}
+
 // ------------------------------------------------------------- people
 
 export async function getSpaceDetails(folderId: string): Promise<SpaceResponse & { local: LocalSpace }> {
   const space = mustSpace(folderId)
   const details = await call<SpaceResponse>(space, '/space')
+  applyWorkingState(folderId, details.working)
   const next = { ...space, name: details.space.name, role: details.me.role, members: details.members }
   writeSpace(next)
   return { ...details, local: next }

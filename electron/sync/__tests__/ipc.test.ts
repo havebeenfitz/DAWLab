@@ -11,7 +11,9 @@ const m = vi.hoisted(() => ({
     listLocalSpaces: vi.fn(), getLocalSpace: vi.fn(), getSpaceForProject: vi.fn(), shareFolder: vi.fn(), joinSpace: vi.fn(),
     getSpaceDetails: vi.fn(), listInvites: vi.fn(), createInvite: vi.fn(), revokeInvite: vi.fn(), changeMemberRole: vi.fn(),
     removeMember: vi.fn(), leaveSpace: vi.fn(), stopSharing: vi.fn(), previewInvite: vi.fn(), countIncomingVersions: vi.fn(),
+    onSpacesChanged: vi.fn(), workingByProject: vi.fn(), setProjectWorking: vi.fn(),
   },
+  working: { onWorkingChanged: vi.fn() },
   autoSync: { requestProjectSync: vi.fn(), requestSharedProjectSync: vi.fn(), requestSpaceSync: vi.fn(), requestManualSpaceSync: vi.fn(), pauseSpaceSync: vi.fn(), startAutoSync: vi.fn(), syncAllSpaces: vi.fn(), whileFolderIdle: vi.fn() },
   manager: { createFolder: vi.fn(), moveProject: vi.fn(), getProjectFolder: vi.fn(), getFolders: vi.fn() },
   registry: { loadRegistry: vi.fn() },
@@ -20,6 +22,7 @@ const m = vi.hoisted(() => ({
 vi.mock('../hub-client', () => m.hubClient)
 vi.mock('../spaces-client', () => m.spaces)
 vi.mock('../auto-sync', () => m.autoSync)
+vi.mock('../working', () => m.working)
 vi.mock('../../dawvcs/core/config', () => ({ getUserConfigManager: () => m.manager }))
 vi.mock('../../dawvcs/core/registry', () => m.registry)
 vi.mock('../../dawvcs/core/constants', () => ({ getUsername: () => 'max' }))
@@ -42,7 +45,7 @@ describe('sharing IPC', () => {
   beforeEach(() => {
     handlers.clear()
     sent.length = 0
-    Object.values({ ...m.hubClient, ...m.spaces, ...m.autoSync, ...m.manager, ...m.registry }).forEach((f) => f.mockReset())
+    Object.values({ ...m.hubClient, ...m.spaces, ...m.autoSync, ...m.manager, ...m.registry, ...m.working }).forEach((f) => f.mockReset())
     m.autoSync.whileFolderIdle.mockImplementation((_id: string, job: () => unknown) => job())
     fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -60,6 +63,19 @@ describe('sharing IPC', () => {
       'hub-create-invite', 'hub-revoke-invite', 'hub-change-role', 'hub-remove-member', 'hub-leave-space', 'hub-stop-sharing',
     ]) expect(handlers.has(ch), ch).toBe(true)
     expect(m.autoSync.startAutoSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends the working flags to the window whenever they or the folders change, and passes setting them through', async () => {
+    expect(handlers.has('hub-get-working') && handlers.has('hub-set-working')).toBe(true)
+    const flags = { Snow: { canSet: true, claim: { name: 'Bob', since: 'x', mine: false } } }
+    m.spaces.workingByProject.mockReturnValue(flags)
+    m.working.onWorkingChanged.mock.calls[0][0]()
+    m.spaces.onSpacesChanged.mock.calls[0][0]()
+    expect(sent.filter((s) => s.channel === 'hub-working').map((s) => s.payload)).toEqual([flags, flags])
+    expect(await call('hub-get-working')).toBe(flags)
+    await call('hub-set-working', 'Snow', true)
+    await call('hub-set-working', 'Snow', 'yes')
+    expect(m.spaces.setProjectWorking.mock.calls).toEqual([['Snow', true], ['Snow', false]])
   })
 
   it('never hands the server password to the renderer', async () => {

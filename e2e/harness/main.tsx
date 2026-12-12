@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/index.css";
 import "../../src/pages/History/History.css";
+import "../../src/pages/Library/Library.css";
 import CompareView from "../../src/components/Compare/CompareView";
 import { PreviewBar } from "../../src/pages/History/components/PreviewBar";
 import { ABPlayer } from "../../src/pages/ABPlayer/ABPlayer";
@@ -12,6 +13,12 @@ import { SharingProvider } from "../../src/components/Sharing/SharingContext";
 import { Toaster } from "../../src/components/ui/Toaster";
 import type { SharedFolder, SpaceMember } from "../../src/components/Sharing/hub";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { HistoryHeader } from "../../src/pages/History/components/HistoryHeader";
+import { CommitGraph } from "../../src/components/CommitGraph";
+import { ConfirmHost } from "../../src/components/DawGuard/ConfirmHost";
+import { WorkingBadge } from "../../src/components/Sharing/Working";
+import { useProjectWorking, useWorkingFlags } from "../../src/hooks/useWorking";
+import type { ProjectWorking } from "../../src/components/Sharing/hub";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view");
@@ -75,8 +82,35 @@ function rootInvoke(channel: string, args: unknown[], notShared: boolean): unkno
   return undefined;
 }
 
+/**
+ * "I'm working on it" flags as the main process would push them. ?claim=mine|other|none (default),
+ * ?listen=1 for a listener. Setting one answers like the hub and pushes the new list.
+ */
+const sinceIso = new Date(Date.now() - 2 * 3600_000).toISOString();
+const claimParam = params.get("claim");
+const canSet = params.get("listen") !== "1";
+let working: Record<string, ProjectWorking> = {
+  "Ghost Trail": {
+    canSet,
+    claim: claimParam === "mine" ? { name: "Max", since: sinceIso, mine: true } : claimParam === "other" ? { name: "Lena", since: sinceIso, mine: false } : null,
+  },
+  "Night Drive": { canSet, claim: { name: "Lena", since: sinceIso, mine: false } },
+  "Snow": { canSet, claim: null },
+};
+const workingCalls: unknown[][] = [];
+(window as unknown as { workingCalls: unknown[][] }).workingCalls = workingCalls;
+function workingInvoke(channel: string, args: unknown[]): unknown {
+  if (channel === "hub-get-working") return working;
+  const [name, on] = args as [string, boolean];
+  workingCalls.push([name, on]);
+  working = { ...working, [name]: { ...working[name], claim: on ? { name: "Max", since: new Date().toISOString(), mine: true } : null } };
+  setTimeout(() => (window as unknown as { emitIpc: (c: string, p: unknown) => void }).emitIpc("hub-working", working));
+  return working[name];
+}
+
 function shareInvoke(channel: string, ...args: unknown[]): unknown {
   if (channel === "hub-home") return "/Users/max";
+  if (channel === "hub-get-working" || channel === "hub-set-working") return workingInvoke(channel, args);
   if (/^hub-(root-info|check-root|set-root|keep-root|share-folder|get-settings)$/.test(channel)) return rootInvoke(channel, args, view === "share-new");
   if (channel === "hub-space-details") {
     const local = sharedFolder();
@@ -108,6 +142,10 @@ const listeners = new Map<string, Array<(event: unknown, payload: unknown) => vo
     }
     if (channel.startsWith("hub-")) return shareInvoke(channel, a, id, ...rest);
     if (channel === "pick-folder") return picks.shift() ?? null;
+    if (channel === "commit-project") {
+      (window as unknown as { commitCalls: unknown[][] }).commitCalls.push([a, id, ...rest]);
+      return {};
+    }
     if (channel === "pick-audio-files") return ["/Users/max/Mixes/quiet.wav", "/Users/max/Mixes/loud.wav"];
     return null;
   },
@@ -116,6 +154,69 @@ const listeners = new Map<string, Array<(event: unknown, payload: unknown) => vo
   },
   off() {}, removeListener() {}, send() {},
 };
+
+(window as unknown as { commitCalls: unknown[][] }).commitCalls = [];
+
+/** A shared project's header and Save card with the "I'm working on it" flag, and Library tiles with it. */
+function Working() {
+  const flag = useProjectWorking("Ghost Trail");
+  const flags = useWorkingFlags();
+  const [release, setRelease] = useState(true);
+  const [message, setMessage] = useState("");
+  const claim = flag.working?.claim ?? null;
+  const folder = sharedFolder();
+  const access = { folder, role: folder.role, isListener: !canSet };
+  const commits = [
+    { commit_id: "c2", message: "louder chorus", author: "Lena", timestamp: "20261211184500", parent: "c1" },
+    { commit_id: "c1", message: "first take", author: "Max", timestamp: "20261209121000", parent: null },
+  ];
+  return (
+    <div className="history-page px-6 pt-2 pb-6" style={{ minHeight: "100vh" }}>
+      <ConfirmHost />
+      <output data-testid="saved">{message}</output>
+      <HistoryHeader
+        projectName="Ghost Trail" alternative="main" daw="Logic Pro" isSyncing={false} showSettings={false} access={access}
+        alternativesMenu={null} onBack={() => {}} onToggleAlternatives={() => {}} onOpenInDaw={() => {}}
+        onShare={() => {}} onToggleSettings={() => {}}
+        sync={{ incoming: Number(params.get("incoming") ?? 0), pulling: false, pull: () => {} }}
+        workingFlag={flag.working && (flag.working.canSet || claim) ? { working: flag.working, busy: flag.busy, onToggle: () => { void flag.toggle(); } } : undefined}
+      />
+      <div style={{ display: "flex", gap: 24, marginTop: 16 }}>
+        <div style={{ width: 440 }}>
+          <CommitGraph
+            commits={commits as any}
+            onCheckout={() => {}}
+            currentCommitId="c2"
+            projectName="Ghost Trail"
+            currentBranch="main"
+            hasUnsavedChanges={canSet}
+            unsavedCount={3}
+            unsavedSummary={["Guitar: new region", "Vocals: volume changed"]}
+            readOnly={!canSet}
+            onSaveCommit={async (m) => {
+              await window.ipcRenderer.invoke("commit-project", "Ghost Trail", m, "main", "Max", { releaseWorking: release && !!claim?.mine });
+              setMessage(m);
+              setRelease(true);
+            }}
+            workingOnSave={!claim ? undefined : claim.mine
+              ? { mine: true, release, setRelease }
+              : { mine: false, name: claim.name, since: claim.since, takeOver: () => { void flag.toggle(); } }}
+          />
+        </div>
+        <div className="items-container grid" style={{ display: "flex", gap: 16, alignItems: "flex-start" }} aria-label="Library">
+          {Object.entries(flags).map(([name, w]) => (
+            <div key={name} className="library-item project" style={{ width: 150 }} data-testid={`tile-${name}`}>
+              <div className="item-icon-wrapper project-wrapper"><div className="generic-icon" /></div>
+              <span className="item-label">{name}</span>
+              <span className="item-sublabel">Logic Pro</span>
+              <WorkingBadge claim={w.claim} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const versions = [
   { commitId: "quiet", previewFile: "quiet.wav", label: "Version 1 · quiet mix" },
@@ -166,7 +267,9 @@ function SyncNotices() {
   return <SharingProvider><Toaster /></SharingProvider>;
 }
 
-const page = view === "share"
+const page = view === "working"
+  ? <Working />
+  : view === "share"
   ? <Share />
   : view === "share-new"
   ? <ShareNew />

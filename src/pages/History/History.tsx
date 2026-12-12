@@ -46,6 +46,7 @@ import { useCompareSession } from "./hooks/useCompareSession";
 import { usePreviewUpload } from "./hooks/usePreviewUpload";
 import { useStorageWarning } from "./hooks/useStorageWarning";
 import { useCommitActions } from "./hooks/useCommitActions";
+import { useProjectWorking } from "@/hooks/useWorking";
 import { useBranchActions } from "./hooks/useBranchActions";
 import { useWorkingChanges, unsavedSummary } from "./hooks/useWorkingChanges";
 import { UNSAVED_ID } from "@/hooks/useVersionChanges";
@@ -162,9 +163,14 @@ export const History: React.FC = () => {
   const compare = useCompareSession(player, activeCommit, tags.branchCommits);
   const upload = usePreviewUpload(activeCommit, passedProject, log.refreshProjectLog);
   const storage = useStorageWarning();
+  // "I'm working on it": shared projects only. Saving clears yours unless unchecked on the Save card.
+  const flag = useProjectWorking(access.folder ? passedProject : null);
+  const [releaseOnSave, setReleaseOnSave] = useState(true);
+  const flagClaim = flag.working?.claim ?? null;
   const commits = useCommitActions({
     passedProject, projectLog, projectPath, selectedBranch, username, hasUnsavedChanges,
     loadProjectLog, requestPath: pathPrompt.requestPath, storage,
+    releaseWorking: releaseOnSave && !!flagClaim?.mine, onCommitted: () => setReleaseOnSave(true),
   });
   const branches = useBranchActions({
     passedProject, projectId, projectLog, projectPath, username, loadProjectLog,
@@ -376,10 +382,10 @@ export const History: React.FC = () => {
             isCreating={branches.isCreatingBranch}
           />
         )}
-        onSave={commits.handleSaveButtonClick}
         onOpenInDaw={handleOpenInDaw}
         onShare={() => passedProject && sharing?.shareProject(passedProject)}
         onToggleSettings={() => setShowSettings(!showSettings)}
+        workingFlag={flag.working && (flag.working.canSet || flagClaim) ? { working: flag.working, busy: flag.busy, onToggle: () => { void flag.toggle(); } } : undefined}
         sync={access.folder ? { incoming: sharedSync.incoming, pulling: sharedSync.pulling, transfer: sharedSync.transfer, pull: () => { void sharedSync.pull(); } } : undefined}
       />
       {parallelActions.dialogs}
@@ -469,6 +475,9 @@ export const History: React.FC = () => {
                 unsavedSelected={showUnsaved}
                 onSelectUnsaved={() => setFocusedCommitId(UNSAVED_ID)}
                 unsavedBaseMessage={baseMessage}
+                workingOnSave={!flagClaim ? undefined : flagClaim.mine
+                  ? { mine: true, release: releaseOnSave, setRelease: setReleaseOnSave }
+                  : { mine: false, name: flagClaim.name, since: flagClaim.since, takeOver: flag.working?.canSet ? () => { void flag.toggle(); } : undefined }}
                 lastCheckoutTimestamp={projectLog.lastCheckout?.timestamp}
                 hasUnsavedChanges={hasUnsavedChanges}
                 restoringCommitId={commits.restoringCommitId}

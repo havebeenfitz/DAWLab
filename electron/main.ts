@@ -67,7 +67,7 @@ import { canManage } from "../shared/hub-protocol";
 import { findMovedProjects, relinkProject, rememberFolderIdentities, setOwnFolder } from "./dawvcs/operations/rename";
 import {
   removeProjectFromSpace, forgetSharedProject, sharedProjectNames, renameAnyProject, findSharedProject, finishRenames,
-  followDawFileRenamesNow, isEmptyWorkingCopy,
+  followDawFileRenamesNow, isEmptyWorkingCopy, setProjectWorking,
 } from "./sync/spaces-client";
 import { projectWork } from "./dawvcs/core/project-work";
 import { getVersionChanges, getUnsavedVersionChanges, UNSAVED_ID } from "./dawvcs/operations/version-changes";
@@ -651,10 +651,16 @@ ipcMain.handle("remove-watched-directory", async (_ev, dirPath: string) => {
 
 ipcMain.handle(
   "commit-project",
-  async (_ev, projectName: string, message = "No message", branch_name: string, author: string) => {
+  async (_ev, projectName: string, message = "No message", branch_name: string, author: string, opts?: { releaseWorking?: boolean }) => {
     const result = await commitProject(projectName, message, branch_name, author);
     // Shared folders upload new versions on their own; failures surface as sync status, never as a failed save.
-    requestProjectSync(projectName).catch(() => undefined);
+    const uploaded = requestProjectSync(projectName).catch(() => undefined);
+    // "Done working" on the Save card: cleared after the upload, so others get the version and the news together.
+    if (opts?.releaseWorking === true) {
+      void uploaded
+        .then(() => setProjectWorking(projectName, false))
+        .catch((err) => console.warn("[main.ts] Could not clear the working flag:", err?.message ?? err));
+    }
     return result;
   },
 );
