@@ -4,3 +4,5 @@
 .transfer-text { font-size: 11px; color: var(--text-secondary, #9ca3af); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .transfer-file { color: var(--text-primary, #e5e7eb); }
 .transfer-bar.is-compact { min-width: 140px; }
+.transfer-with-cancel { display: inline-flex; align-items: center; gap: 10px; }
+.transfer-cancel { flex: none; }

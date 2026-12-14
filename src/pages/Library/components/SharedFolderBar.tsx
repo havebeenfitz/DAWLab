@@ -31,7 +31,7 @@ export function SharedFolderBar({ folderId }: { folderId: string }) {
           <span className="ui-status-error"><OctagonX size={12} aria-hidden /> Syncing stopped. Press Sync now when you want to sync again.</span>
         ) : st?.looping && !syncing ? (
           <span className="ui-status-error"><AlertCircle size={12} aria-hidden /> This folder keeps syncing over and over, so DAWLab slowed it down.</span>
-        ) : syncing && st?.transfer ? <TransferBar transfer={st.transfer} /> : syncing ? (st?.message || 'Syncing…') : error ? (
+        ) : syncing && st?.transfer ? <TransferBar transfer={st.transfer} onCancel={() => { void hub.cancelSync(folderId); }} /> : syncing ? (st?.message || 'Syncing…') : error ? (
           <span className="ui-status-error"><AlertCircle size={12} aria-hidden /> {error}</span>
         ) : `synced ${relativeTime(st?.lastSync ?? shared.lastSync)}`}
       </span>

@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
     onSpacesChanged: vi.fn(), workingByProject: vi.fn(), setProjectWorking: vi.fn(),
   },
   working: { onWorkingChanged: vi.fn() },
-  autoSync: { requestProjectSync: vi.fn(), requestSharedProjectSync: vi.fn(), requestSpaceSync: vi.fn(), requestManualSpaceSync: vi.fn(), pauseSpaceSync: vi.fn(), startAutoSync: vi.fn(), syncAllSpaces: vi.fn(), whileFolderIdle: vi.fn() },
+  autoSync: { requestProjectSync: vi.fn(), requestSharedProjectSync: vi.fn(), requestSpaceSync: vi.fn(), requestManualSpaceSync: vi.fn(), pauseSpaceSync: vi.fn(), cancelSpaceSync: vi.fn(), startAutoSync: vi.fn(), syncAllSpaces: vi.fn(), whileFolderIdle: vi.fn() },
   manager: { createFolder: vi.fn(), moveProject: vi.fn(), getProjectFolder: vi.fn(), getFolders: vi.fn() },
   registry: { loadRegistry: vi.fn() },
 }))

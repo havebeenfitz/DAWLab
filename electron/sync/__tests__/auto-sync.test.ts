@@ -6,10 +6,12 @@ const spaces = vi.hoisted(() => ({
   getSpaceForProject: vi.fn(),
   syncSpace: vi.fn(),
   syncSharedProject: vi.fn(),
+  setSyncStopped: vi.fn(),
 }))
 vi.mock('../spaces-client', () => spaces)
 
-import { requestSpaceSync, requestManualSpaceSync, pauseSpaceSync, LOOP_LIMIT, SLOW_MS, requestProjectSync, requestSharedProjectSync, syncAllSpaces, startAutoSync, stopAutoSync, whileFolderIdle, type SyncStatus } from '../auto-sync'
+import { withCancel } from '../cancel'
+import { requestSpaceSync, requestManualSpaceSync, pauseSpaceSync, cancelSpaceSync, LOOP_LIMIT, SLOW_MS, requestProjectSync, requestSharedProjectSync, syncAllSpaces, startAutoSync, stopAutoSync, whileFolderIdle, type SyncStatus } from '../auto-sync'
 
 const okResult = (folderId: string, extra: Record<string, unknown> = {}) => ({
   folderId, pushedVersions: 1, pulledVersions: 2, addedProjects: ['Lodge'], uploadedProjects: [], failed: [],
@@ -32,6 +34,7 @@ describe('auto-sync', () => {
     spaces.listLocalSpaces.mockReset().mockReturnValue([])
     spaces.getSpaceForProject.mockReset().mockReturnValue(null)
     spaces.syncSpace.mockReset()
+    spaces.setSyncStopped.mockReset()
     startAutoSync((s) => statuses.push(s))
   })
 
@@ -214,5 +217,41 @@ describe('auto-sync', () => {
     spaces.syncSpace.mockImplementation(async (folderId: string) => okResult(folderId))
     for (let i = 0; i < LOOP_LIMIT; i++) await requestSpaceSync('f1')
     expect(statuses.some((s) => s.looping)).toBe(false)
+  })
+
+  it('Cancel stops the transfer running now and holds syncs, also after a restart, until Sync now', async () => {
+    // A sync whose transfer only ends when it is cancelled, like a big upload.
+    spaces.syncSpace.mockImplementation((folderId: string) => new Promise((resolve, reject) => {
+      const signal = withCancel(new AbortController().signal)
+      signal.addEventListener('abort', () => reject(signal.reason))
+      void folderId
+    }))
+    const job = requestSpaceSync('f1')
+    await vi.advanceTimersByTimeAsync(0)
+    await cancelSpaceSync('f1')
+    await expect(job).resolves.toBeNull()
+    expect(spaces.setSyncStopped).toHaveBeenCalledWith('f1', true)
+    expect(statuses.at(-1)).toMatchObject({ folderId: 'f1', paused: true })
+    expect(statuses.some((s) => s.state === 'error')).toBe(false)
+
+    // No retry, no automatic sync.
+    spaces.syncSpace.mockReset().mockImplementation(async (folderId: string) => okResult(folderId))
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    await requestSpaceSync('f1')
+    expect(spaces.syncSpace).not.toHaveBeenCalled()
+
+    // DAWLab started again: the folder is still stopped.
+    stopAutoSync()
+    spaces.listLocalSpaces.mockReturnValue([{ folderId: 'f1', syncStopped: true, lastSync: '2026-02-01T10:00:00.000Z' }])
+    startAutoSync((st) => statuses.push(st))
+    expect(statuses.at(-1)).toMatchObject({ folderId: 'f1', paused: true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(spaces.syncSpace).not.toHaveBeenCalled()
+
+    // Sync now lifts it.
+    await requestManualSpaceSync('f1')
+    expect(spaces.setSyncStopped).toHaveBeenCalledWith('f1', false)
+    expect(spaces.syncSpace).toHaveBeenCalledTimes(1)
+    expect(statuses.at(-1)?.paused).toBeUndefined()
   })
 })

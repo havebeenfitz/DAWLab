@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent } from '@testing-library/react';
 import { TransferBar } from '../TransferBar';
 
 describe('TransferBar', () => {
@@ -13,5 +14,14 @@ describe('TransferBar', () => {
     render(<TransferBar transfer={{ phase: 'upload', fileIndex: 1, fileCount: 1, bytesDone: 512, bytesTotal: 1024 }} />);
     expect(screen.getByRole('group')).toHaveTextContent('Uploading 0.5 of 1 KB · 50%');
     expect(screen.getByRole('group')).not.toHaveTextContent('of 1)');
+  });
+
+  it('offers Cancel only when it can stop the transfer', () => {
+    const onCancel = vi.fn();
+    const { rerender } = render(<TransferBar transfer={{ phase: 'upload', fileIndex: 1, fileCount: 1, bytesDone: 512, bytesTotal: 1024 }} />);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    rerender(<TransferBar transfer={{ phase: 'upload', fileIndex: 1, fileCount: 1, bytesDone: 512, bytesTotal: 1024 }} onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -7,6 +7,7 @@
  * the local user dir, never in a project log.
  */
 import { hubFetch } from './hub-fetch'
+import { outsideSync } from './cancel'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -67,6 +68,8 @@ export interface LocalSpace {
   accessClosed?: boolean
   /** Hub projects removed from this Mac's library: sync leaves them alone. */
   ignoredProjects?: string[]
+  /** Cancel was pressed on a transfer: no automatic syncs, also after a restart, until "Sync now". */
+  syncStopped?: boolean
 }
 
 export interface RenamedProject {
@@ -151,7 +154,8 @@ export function onSpacesChanged(listener: () => void): () => void {
 function spacesChanged() {
   for (const listener of spaceListeners) {
     try {
-      listener()
+      // Often called from inside a sync: what a listener starts must outlive that sync's Cancel.
+      outsideSync(listener)
     } catch (err) {
       console.warn('[spaces] Listener failed:', (err as Error)?.message ?? err)
     }
@@ -163,6 +167,14 @@ function writeSpace(space: LocalSpace) {
   fs.mkdirSync(getUserDir(), { recursive: true })
   writeJsonSync(spacesFile(), all)
   spacesChanged()
+}
+
+/** Remembers or lifts a stop made with Cancel. */
+export function setSyncStopped(folderId: string, stopped: boolean) {
+  const space = getLocalSpace(folderId)
+  if (!space || !!space.syncStopped === stopped) return
+  const { syncStopped: _old, ...rest } = space
+  writeSpace(stopped ? { ...rest, syncStopped: true } : rest)
 }
 
 function forgetSpace(folderId: string) {

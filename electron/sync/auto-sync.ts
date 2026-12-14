@@ -7,7 +7,8 @@ import type { TransferProgress } from '../../shared/transfer-progress'
  * One sync per folder runs at a time; a request while one runs queues one more.
  * Status goes to the renderer on `hub-status`.
  */
-import { listLocalSpaces, getSpaceForProject, syncSpace, syncSharedProject, type ProjectSyncResult, type SpaceSyncResult } from './spaces-client'
+import { listLocalSpaces, getSpaceForProject, syncSpace, syncSharedProject, setSyncStopped, type ProjectSyncResult, type SpaceSyncResult } from './spaces-client'
+import { cancelledError, runCancellable } from './cancel'
 
 export type SyncState = 'syncing' | 'synced' | 'error'
 
@@ -21,7 +22,7 @@ export interface SyncStatus {
   error?: string
   /** The folder synced over and over on its own: automatic syncs are slowed down, and "Stop syncing" is offered. */
   looping?: boolean
-  /** Automatic syncs of this folder were stopped by hand until "Sync now" (or the next start of DAWLab). */
+  /** Automatic syncs of this folder were stopped by hand (Stop syncing, or Cancel on a transfer) until "Sync now". */
   paused?: boolean
   result?: Pick<SpaceSyncResult, 'pushedVersions' | 'pulledVersions' | 'addedProjects' | 'uploadedProjects' | 'removedProjects' | 'renamedProjects' | 'renamedFolders' | 'waitingRenames' | 'restoredProjects' | 'missingFolders' | 'offlineProjects' | 'rootOffline' | 'rootMissing' | 'rootMoved' | 'rootSuggested' | 'failed'>
 }
@@ -50,6 +51,8 @@ const slowed = new Map<string, NodeJS.Timeout>()
 const lastStatus = new Map<string, SyncStatus>()
 
 const running = new Map<string, Promise<SpaceSyncResult | null>>()
+/** Cancel of the sync running now, per folder. */
+const cancels = new Map<string, AbortController>()
 const again = new Set<string>()
 let rawEmit: Emit = () => {}
 function emit(status: SyncStatus) {
@@ -101,8 +104,37 @@ export function pauseSpaceSync(folderId: string) {
   reemit(folderId)
 }
 
+/**
+ * Cancel on a transfer: stops the sync running now (the file moving stops at
+ * once) and stops automatic syncs of the folder until "Sync now", also after
+ * DAWLab is started again. Nothing is half-written: the hub keeps only whole
+ * files, and a version goes up only after all its files did.
+ */
+export async function cancelSpaceSync(folderId: string) {
+  pauseSpaceSync(folderId)
+  cancels.get(folderId)?.abort(cancelledError())
+  // Wait for the sync to wind down, so it can't write over the stop.
+  for (let busy = running.get(folderId); busy; busy = running.get(folderId)) await busy.catch(() => null)
+  // Sync now pressed meanwhile lifts the stop.
+  if (!paused.has(folderId)) return
+  setSyncStopped(folderId, true)
+  reemit(folderId)
+}
+
+/** Runs one sync of a folder so that Cancel can stop it. */
+async function cancellable<T>(folderId: string, job: () => Promise<T>): Promise<T> {
+  const ctrl = new AbortController()
+  cancels.set(folderId, ctrl)
+  try {
+    return await runCancellable(ctrl.signal, job)
+  } finally {
+    if (cancels.get(folderId) === ctrl) cancels.delete(folderId)
+  }
+}
+
 /** "Sync now": lifts a stop and the slowdown, and syncs right away. */
 export function requestManualSpaceSync(folderId: string) {
+  if (listLocalSpaces().some((s) => s.folderId === folderId && s.syncStopped)) setSyncStopped(folderId, false)
   const wasPaused = paused.delete(folderId)
   const wasHeld = looping.delete(folderId) || wasPaused
   starts.delete(folderId)
@@ -141,6 +173,12 @@ function retryDone(folderId: string) {
 /** One sync of every folder shortly after start, for versions saved while offline; after that only on demand. */
 export function startAutoSync(onStatus: Emit) {
   rawEmit = onStatus
+  // Folders stopped with Cancel stay stopped after a restart, until "Sync now".
+  for (const s of listLocalSpaces()) {
+    if (!s.syncStopped) continue
+    paused.add(s.folderId)
+    emit({ folderId: s.folderId, state: 'synced', lastSync: s.lastSync })
+  }
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => {
     timer = null
@@ -176,7 +214,8 @@ export function requestProjectSync(projectName: string) {
  * already running, so the two never write the same project at once.
  */
 export function requestSharedProjectSync(projectName: string, onProgress?: (m: string) => void): Promise<ProjectSyncResult> {
-  return whileFolderIdle(getSpaceForProject(projectName)?.folderId, () => syncSharedProject(projectName, onProgress))
+  const folderId = getSpaceForProject(projectName)?.folderId
+  return whileFolderIdle(folderId, () => folderId ? cancellable(folderId, () => syncSharedProject(projectName, onProgress)) : syncSharedProject(projectName, onProgress))
 }
 
 /**
@@ -229,8 +268,12 @@ export function requestSpaceSync(folderId: string, manual = false): Promise<Spac
 
 async function runSync(folderId: string): Promise<SpaceSyncResult | null> {
   emit({ folderId, state: 'syncing' })
+  const ctrl = new AbortController()
+  cancels.set(folderId, ctrl)
   try {
-    const result = await syncSpace(folderId, (message, transfer) => emit({ folderId, state: 'syncing', message, ...(transfer ? { transfer } : {}) }))
+    const result = await runCancellable(ctrl.signal, () =>
+      syncSpace(folderId, (message, transfer) => emit({ folderId, state: 'syncing', message, ...(transfer ? { transfer } : {}) })))
+    if (ctrl.signal.aborted) return stopped(folderId, result.space.lastSync)
     if (result.failed.length) retryLater(folderId)
     else retryDone(folderId)
     emit({
@@ -259,10 +302,20 @@ async function runSync(folderId: string): Promise<SpaceSyncResult | null> {
     })
     return result
   } catch (err) {
+    if (ctrl.signal.aborted) return stopped(folderId)
     // The hub's "no such member" closes access for good: nothing to retry.
     if ((err as { status?: number })?.status === 404) retryDone(folderId)
     else retryLater(folderId)
     emit({ folderId, state: 'error', error: String((err as Error)?.message ?? err) })
     return null
+  } finally {
+    if (cancels.get(folderId) === ctrl) cancels.delete(folderId)
   }
+}
+
+/** A cancelled sync: no retry, and the folder shows as stopped. */
+function stopped(folderId: string, lastSync?: string): null {
+  retryDone(folderId)
+  emit({ folderId, state: 'synced', ...(lastSync ? { lastSync } : {}) })
+  return null
 }

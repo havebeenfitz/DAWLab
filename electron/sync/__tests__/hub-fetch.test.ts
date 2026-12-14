@@ -3,7 +3,8 @@ import { describe, it, expect } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { HubClient } from '../hub-client'
-import { hubFetch } from '../hub-fetch'
+import { hubFetch, stallWatchdog } from '../hub-fetch'
+import { outsideSync, runCancellable } from '../cancel'
 
 /** A server that answers headers and then never sends the rest. */
 async function stuckServer() {
@@ -42,4 +43,43 @@ describe('hub requests never hang', () => {
       server.close()
     }
   }, 70_000)
+})
+
+describe('Cancel stops a sync', () => {
+  it('a request inside a cancelled sync stops at once, and later ones fail without going out', async () => {
+    const { server, base } = await stuckServer()
+    let requests = 0
+    server.on('request', () => { requests++ })
+    try {
+      const ctrl = new AbortController()
+      await runCancellable(ctrl.signal, async () => {
+        const res = await hubFetch(`${base}/api/space`, {}, 60_000)
+        const body = res.text()
+        ctrl.abort(new Error('Sync cancelled.'))
+        await expect(body).rejects.toThrow()
+        await expect(hubFetch(`${base}/api/space`)).rejects.toThrow('Sync cancelled.')
+        expect(stallWatchdog().signal.aborted).toBe(true)
+      })
+      expect(requests).toBe(1)
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  })
+
+  it('requests outside a sync are not touched by a cancel', async () => {
+    const ctrl = new AbortController()
+    ctrl.abort(new Error('Sync cancelled.'))
+    await runCancellable(ctrl.signal, async () => {})
+    expect(stallWatchdog().signal.aborted).toBe(false)
+  })
+
+  it('what a sync sets off to outlive it (the live events stream) is not stopped by its Cancel', async () => {
+    const ctrl = new AbortController()
+    ctrl.abort(new Error('Sync cancelled.'))
+    await runCancellable(ctrl.signal, async () => {
+      expect(stallWatchdog().signal.aborted).toBe(true)
+      expect(outsideSync(() => stallWatchdog().signal.aborted)).toBe(false)
+    })
+  })
 })

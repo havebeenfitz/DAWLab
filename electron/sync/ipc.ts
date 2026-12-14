@@ -16,7 +16,7 @@ import {
   deleteProjectFromServer, previewInvite, workingByProject, setProjectWorking, countIncomingVersions, spaceRootInfo, setSpaceRoot, keepSpaceRoot, checkSpaceRoot,
 } from './spaces-client'
 import { onWorkingChanged } from './working'
-import { pauseSpaceSync, requestManualSpaceSync, requestProjectSync, requestSharedProjectSync, startAutoSync, syncAllSpaces, whileFolderIdle, type SyncStatus } from './auto-sync'
+import { cancelSpaceSync, pauseSpaceSync, requestManualSpaceSync, requestProjectSync, requestSharedProjectSync, startAutoSync, syncAllSpaces, whileFolderIdle, type SyncStatus } from './auto-sync'
 
 /** Never hand tokens to the renderer: it only needs to know what is shared and how. */
 const publicSpace = (s: ReturnType<typeof getLocalSpace>) => s && {
@@ -115,6 +115,8 @@ export function registerHubIpc(ipcMain: IpcMain, getWindow: () => BrowserWindow 
   // "Sync now": pull and push one shared folder right away; reports what happened.
   // Shown only while a folder syncs over and over: stop its automatic syncs until "Sync now".
   ipcMain.handle('hub-pause-sync', (_ev, folderId: string) => { pauseSpaceSync(folderId); return true })
+  // Cancel on a transfer bar: stop the sync running now, and automatic syncs until "Sync now".
+  ipcMain.handle('hub-cancel-sync', async (_ev, folderId: string) => { await cancelSpaceSync(folderId); return true })
   ipcMain.handle('hub-sync-space-now', async (_ev, folderId: string) => {
     const r = await requestManualSpaceSync(folderId)
     if (!r) return { ok: false, error: getLocalSpace(folderId)?.lastError ?? 'Sync failed.' }
